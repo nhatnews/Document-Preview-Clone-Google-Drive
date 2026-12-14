@@ -1,4 +1,5 @@
-import {diff, folderId, observation} from './drive.mjs';
+import {access, driveURL, exportDocument, limit, locationFor, pool, scanFolderUI} from './folders.mjs';
+import {diff, classifyPreview, observation} from './drive.mjs';
 export {Drive} from './drive.mjs';
 
 // Keep the source inventory separate for every account, folder and destination.
@@ -73,9 +74,46 @@ async function write(drive,root,row,file,replace,signal) {
 }
 
 export function installSync({$,drive,progress,say,run}) {
-  let session;
+  let session, localRoot;
+  const preview = ()=>$('method').value==='preview';
+  const local = ()=>$('target').value==='local';
+  const target = ()=>Number($('qualityGoal').value);
   const reset = () => {session = undefined; $('report').hidden = true; say();};
-  $('folder').oninput = $('target').onchange = reset;
+  const showSettings=()=>{
+    $('previewOptions').hidden=!preview();
+    $('pick').hidden=!local();
+    reset();
+  };
+  $('methods').hidden=$('targetBox').hidden=!drive;
+  $('folder').oninput=reset;
+  $('target').onchange=$('method').onchange=showSettings;
+  $('qualityGoal').onchange=$('strict').onchange=reset;
+  $('current').onclick = async ()=>{
+    try {
+      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+      if (!tab?.url) throw new Error();
+      locationFor(tab.url);
+      $('folder').value=tab.url;
+      reset();
+    } catch {say('Mở thư mục Drive và bấm biểu tượng Nét PDF, hoặc dán liên kết thư mục.','bad');}
+  };
+  chrome.tabs.query({active:true,currentWindow:true}).then(([tab])=>{
+    if (!$('folder').value && tab?.url?.startsWith('https://drive.google.com/') && tab.url.includes('/folders/')) {
+      $('folder').value=tab.url;
+    }
+  });
+  $('pick').onclick = ()=>run(async()=>{
+    localRoot=await window.showDirectoryPicker({mode:'readwrite',id:'netpdf'});
+    $('pick').textContent='Lưu tại '+(localRoot.name||'thư mục đã chọn')+' · Đổi thư mục';
+    reset();
+  });
+
+  function counters() {
+    if (!session) return;
+    const rows=session.rows.filter(r=>!r.item.blocked);
+    $('summary').textContent=`${rows.filter(r=>r.input.checked).length} / ${rows.length} tệp đã chọn`;
+    $('copy').textContent=preview()?'Xuất PDF đã chọn':'Lưu mục đã chọn';
+  }
   function render(row) {
     const {item,state,stamp,prev} = row;
     const root = document.createElement('article');
@@ -83,15 +121,21 @@ export function installSync({$,drive,progress,say,run}) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.disabled = Boolean(item.blocked);
-    input.checked = !input.disabled && state !== 'Đã lưu' && state !== 'Bản đã lưu đã thay đổi';
+    row.recommended = !input.disabled && state !== 'Đã lưu' && state !== 'Bản đã lưu đã thay đổi' &&
+      !state.startsWith('Thiếu ngày sửa');
+    input.checked = row.recommended;
+    input.onchange=counters;
+    input.setAttribute('aria-label',item.name || item.path.at(-1));
     const link = document.createElement('a');
-    link.textContent = item.path.join(' / ');
-    link.href = 'https://drive.google.com/open?id='+encodeURIComponent(item.id);
+    link.textContent = (item.path.length>1?item.path.slice(1):item.path).join(' / ');
+    link.title = item.path.join(' / ');
+    link.href = driveURL(item);
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     label.append(input,link);
     const text = document.createElement('small');
-    text.textContent = state;
+    if (state==='Đã lưu') text.dataset.state='saved';
+    text.textContent = state+(state==='Đã lưu' && prev?.min ? ' · '+prev.min+' px' : '');
     root.append(label,text);
     const select = document.createElement('select');
     if (prev && stamp && !input.disabled && prev.path.join('/')===item.path.join('/')) {
@@ -103,29 +147,40 @@ export function installSync({$,drive,progress,say,run}) {
     $('items').append(root);
     return Object.assign(row,{input,select,text});
   }
+
   $('scan').onclick = () => run(async signal => {
     reset();
-    const id = folderId($('folder').value);
-    const local = $('target').value==='local' ? await window.showDirectoryPicker({mode:'readwrite'}) : null;
-    await drive.connect(local ? false : 'both',signal);
-    const key = [drive.account,id,local?'local':'drive'];
+    const location = locationFor($('folder').value);
+    const {id} = location;
+    if (local() && !localRoot) throw new Error('Chọn thư mục lưu trên máy trước khi quét.');
+    if (preview() && !await chrome.permissions.request(access)) throw new Error('Cần quyền mở các tab drive.google.com để quét và đọc bản xem trước.');
+    const dest=local()?localRoot:null;
+    if (drive) await drive.connect(dest ? false : 'both',signal);
+    const account=drive?.account || 'browser-'+(location.account||'0');
+    const key = [account,id,dest?'local':'drive'];
     const inventory = (await storage(key)) || [];
-    let index = local ? -1 : 0;
-    if (local) {
-      for (let k=0;k<inventory.length;k++) if (await local.isSameEntry(inventory[k].local)) {index=k;break;}
+    let index = dest ? -1 : 0;
+    if (dest) {
+      for (let k=0;k<inventory.length;k++) if (await dest.isSameEntry(inventory[k].local)) {index=k;break;}
     }
-    if (index < 0 || !inventory[index]) index = inventory.push({local,entries:[]})-1;
+    if (index < 0 || !inventory[index]) index = inventory.push({local:dest,entries:[]})-1;
     const saved = new Map(inventory[index].entries);
     const observed = new Map(inventory[index].observed);
-    const files = await drive.scan(id,signal,path=>progress('Đang quét '+path,0));
+    const notify=path=>progress('Đang quét '+path,0);
+    const files = drive ? await drive.scan(id,signal,notify) : await scanFolderUI(location,signal,notify);
     $('items').replaceChildren();
     const rows = [], seen = new Set();
     for (const item of files) {
       signal.throwIfAborted();
+      if (preview()) {
+        item.account=location.account;
+        item.blocked=classifyPreview(item);
+      }
       seen.add(item.id);
       const prev = saved.get(item.id);
-      const stamp = await status(drive,local,prev,signal);
-      const state = item.blocked ? observation(item,observed.get(item.id))+' · '+item.blocked : diff(item,prev,stamp);
+      const stamp = await status(drive,dest,prev,signal);
+      let state = item.blocked ? observation(item,observed.get(item.id))+' · '+item.blocked : diff(item,prev,stamp);
+      if (state==='Đã lưu' && preview() && $('strict').checked && prev.min && prev.min<target()) state='Có thể nâng độ nét';
       rows.push(render({item,prev,stamp,state}));
     }
     for (const [id,prev] of saved) {
@@ -134,55 +189,99 @@ export function installSync({$,drive,progress,say,run}) {
     for (const [id,prev] of observed) {
       if (!seen.has(id) && !saved.has(id)) render({item:{id,path:prev.path,blocked:true},state:'Không còn thấy ở nguồn'});
     }
-    // A complete scan can update the inventory, but only a successful write updates saved entries.
     signal.throwIfAborted();
     inventory[index].observed = files.map(({id,path,modifiedTime,version,md5Checksum})=>[id,{path,modifiedTime,version,md5Checksum}]);
     await storage(key,inventory);
-    session = {key,inventory,index,saved,rows,local};
+    session = {key,inventory,index,saved,rows,local:dest};
     $('report').hidden = false;
-    $('summary').textContent = files.length+' tệp ở nguồn';
-    say(`${rows.filter(r=>r.input.checked).length} tệp được chọn. Kiểm tra danh sách trước khi lưu.`);
+    $('rootName').textContent=files[0]?.path[0] || 'Thư mục trống';
+    $('items').scrollTop=0;
+    counters();
+    const missing=rows.filter(r=>r.item.fromList && !r.item.blocked && !r.item.modifiedTime).length;
+    say(`Đã quét ${files.length} tệp. ${rows.filter(r=>r.input.checked).length} mục được chọn.`+
+      (missing?` ${missing} tệp thiếu ngày sửa. Mở Drive dạng danh sách để so sánh chính xác hơn.`:''));
+    $('report').scrollIntoView({block:'start'});
   });
-  $('all').onclick = () => {
-    const rows = session.rows.filter(r=>!r.item.blocked && r.state !== 'Đã lưu');
-    const value = !rows.every(r=>r.input.checked);
-    rows.forEach(r=>r.input.checked=value);
+
+  for (const key of ['all','clear','selectAll']) $(key).onclick = () => {
+    for (const row of session.rows) {
+      if (!row.item.blocked) row.input.checked=key==='selectAll'||(key==='all' && row.recommended);
+    }
+    counters();
   };
+
   $('copy').onclick = () => run(async signal => {
-    const {key,inventory,index,saved,rows,local} = session;
+    const {key,inventory,index,saved,rows,local:dest} = session;
     const selected = rows.filter(r=>r.input.checked && !r.item.blocked);
     if (!selected.length) throw new Error('Chưa chọn tài liệu nào.');
     if (selected.some(r=>r.select.value==='replace') && !confirm('Ghi đè các bản đã chọn? Nét bút đã lưu trong PDF cũ có thể bị mất.')) {
       throw new DOMException('Dừng','AbortError');
     }
-    await drive.connect(local ? false : 'both',signal);
-    if (drive.account !== key[0]) throw new Error('Tài khoản đã đổi. Hãy quét lại.');
-    let done = 0;
-    for (const [i,row] of selected.entries()) {
-      const {item} = row;
-      signal.throwIfAborted();
-      progress(`${i+1}/${selected.length} · ${item.name}`, i/selected.length);
-      try {
-        const file = await drive.download(item,signal);
-        const current = await drive.info(item.id,signal);
-        if (current.version !== item.version) throw new Error('Tệp nguồn vừa thay đổi. Hãy quét lại.');
-        const result = await write(drive,local,row,file,row.select.value==='replace',signal);
-        const {path,version,modifiedTime,md5Checksum} = item;
-        const record = {...result,path,version,modifiedTime,md5Checksum};
-        saved.set(item.id,record);
-        inventory[index].entries = [...saved];
-        await storage(key,inventory);
-        row.input.checked = false;
-        row.text.textContent = row.state = 'Đã lưu';
-        row.prev = record;
-        row.stamp = record.stamp;
-        row.select.value = 'keep';
-        done++;
-      } catch(e) {
-        if (e.name==='AbortError') throw e;
-        row.text.textContent = 'Chưa lưu · '+e.message;
-      }
+    if (drive) {
+      await drive.connect(dest ? false : 'both',signal);
+      if (drive.account !== key[0]) throw new Error('Tài khoản đã đổi. Hãy quét lại.');
     }
-    say(`Đã lưu ${done}/${selected.length} tài liệu. Các bản cũ được giữ trừ khi bạn đã chọn ghi đè.`,done===selected.length?'good':'bad');
+    const parallel=preview()?Math.min(5,Math.max(1,Number($('parallel').value))):1;
+    const encode=limit(2), commit=limit(1), active=new Map();
+    const goal=target(), strict=$('strict').checked;
+    let done=0, failed=0;
+    const update=()=>{
+      const fractions=[...active.values()].reduce((a,b)=>a+b,0);
+      progress(`Đã lưu ${done}/${selected.length} · Đang chạy ${active.size} · Lỗi ${failed}`,
+        (done+failed+fractions)/selected.length);
+    };
+    try {
+      await pool(selected,parallel,signal,async row=>{
+        const {item} = row;
+        const notify=(message,fraction)=>{
+          active.set(row,fraction);
+          row.text.dataset.state='busy';
+          row.text.textContent=message;
+          update();
+        };
+        notify('Đang mở…',0);
+        try {
+          const result=preview() ? await exportDocument(item,{signal,notify,encode,target:goal,strict}) :
+            {file:await drive.download(item,signal)};
+          notify('Đang lưu…',.99);
+          // Serialize destination checks + writes and the matching IndexedDB checkpoint.
+          await commit(async()=>{
+            signal.throwIfAborted();
+            if (drive) {
+              const current=await drive.info(item.id,signal);
+              if (current.version!==item.version || current.trashed) throw new Error('Tệp nguồn vừa thay đổi. Hãy quét lại.');
+            }
+            const written=await write(drive,dest,row,result.file,row.select.value==='replace',signal);
+            const {path,version,modifiedTime,md5Checksum}=item;
+            const record={...written,path,version,modifiedTime,md5Checksum,min:result.min,total:result.total};
+            saved.set(item.id,record);
+            inventory[index].entries=[...saved];
+            await storage(key,inventory);
+            row.prev=record;
+            row.stamp=record.stamp;
+          });
+          row.input.checked = row.recommended = false;
+          row.state='Đã lưu';
+          row.text.dataset.state='saved';
+          row.text.textContent='Đã lưu'+(result.total?` · ${result.total} trang · ${result.min} px`:'');
+          row.select.value='keep';
+          done++;
+        } catch(e) {
+          if (signal.aborted) {
+            row.text.textContent='Đã dừng · Chưa lưu';
+            row.text.dataset.state='';
+            return;
+          }
+          failed++;
+          row.text.dataset.state='error';
+          row.text.textContent='Chưa lưu · '+e.message;
+        } finally {
+          active.delete(row);
+          update();
+        }
+      });
+      say(`Đã lưu ${done}/${selected.length} tài liệu.`+
+        (failed?` ${failed} tệp chưa lưu vẫn được chọn để thử lại.`:''),failed?'bad':'good');
+    } finally {counters();}
   });
 }

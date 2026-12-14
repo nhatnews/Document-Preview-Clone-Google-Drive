@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Nét • PDF từ trang xem trước",
-  "description": "Đo độ phân giải, giữ tỉ lệ trang và lưu tài liệu được phép sao chép thành PDF hoặc ảnh PNG.",
-  "version": "0.1.0",
+  "description": "Xuất tài liệu Drive thành PDF, tự zoom và cuộn nhiều tab, so sánh thư mục để lưu các bài mới hoặc thay đổi.",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "sidePanel"],
+  "optional_host_permissions": ["https://drive.google.com/*"],
   "action": { "default_title": "Mở Nét PDF" },
   "background": { "service_worker": "background.js" },
   "side_panel": { "default_path": "panel.html" },

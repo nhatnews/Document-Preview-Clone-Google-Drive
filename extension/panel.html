@@ -55,27 +55,48 @@
     <button class="quiet wide" id="trial" disabled>Thử riêng trang đầu</button>
   </section>
   <section id="many" hidden>
-    <h1>Kiểm tra cập nhật</h1>
-    <div id="setup" hidden>
-      <p>Duyệt thư mục cần quyền đọc danh sách tệp từ Google Drive. Bản cài này chỉ xử lý từng tài liệu và ảnh trên máy.</p>
-      <p>Để bật đồng bộ, dùng bản cài có cấu hình OAuth theo hướng dẫn trong README.</p>
-    </div>
-    <div id="sync" hidden>
-      <label for="folder">Đường dẫn thư mục Google Drive</label>
-      <input id="folder" placeholder="https://drive.google.com/drive/folders/…">
-      <label for="target">Nơi lưu bản sao</label>
-      <select id="target"><option value="local">Thư mục trên máy</option><option value="cloud">Drive của tôi / Nét PDF</option></select>
-      <p>Quét cả thư mục con. Chỉ lưu PDF và tài liệu có quyền tải hoặc xuất PDF qua Google Drive.</p>
-      <button id="scan" class="secondary">Quét thư mục</button>
+    <div class="heading"><h1>Xuất cả thư mục</h1><button class="quiet" id="current">Dùng tab này</button></div>
+    <div id="sync">
+      <label for="folder">Thư mục nguồn trên Drive</label>
+      <input id="folder" placeholder="https://drive.google.com/drive/folders/…" autocomplete="off">
+      <div id="methods" hidden>
+        <label for="method">Cách lấy tài liệu</label>
+        <select id="method"><option value="preview">Mở từng bản xem trước</option><option value="native">Tải bản gốc qua Drive API</option></select>
+      </div>
+      <div id="previewOptions">
+        <div class="row">
+          <div><label for="parallel">Số tab song song</label>
+            <select id="parallel"><option value="1">1 tab</option><option value="2">2 tab</option><option value="3" selected>3 tab</option><option value="4">4 tab</option><option value="5">5 tab</option></select>
+          </div>
+          <div><label for="qualityGoal">Cạnh ngắn</label>
+            <select id="qualityGoal"><option value="3200">3.200 px</option><option value="2400">2.400 px</option><option value="1600">1.600 px</option></select>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="strict" checked>Chỉ lưu khi mọi trang đủ nét</label>
+        <p id="setup">Tự mở bản xem trước, tăng zoom và cuộn từng trang. Mỗi tài liệu thành một PDF. Giữ bảng này mở khi chạy.</p>
+      </div>
+      <div id="targetBox" hidden>
+        <label for="target">Nơi lưu bản sao</label>
+        <select id="target"><option value="local">Thư mục trên máy</option><option value="cloud">Drive của tôi / Nét PDF</option></select>
+      </div>
+      <button id="pick" class="secondary">Chọn thư mục lưu trên máy</button>
+      <button id="scan" class="primary">Quét và so sánh</button>
       <div id="report" hidden>
+        <p id="rootName"></p>
         <div class="heading"><b id="summary"></b><button class="quiet" id="all">Chọn thay đổi</button></div>
-        <div id="items"></div>
+        <div class="actions">
+          <button class="quiet" id="selectAll">Chọn tất cả</button>
+          <button class="quiet" id="clear">Bỏ chọn</button>
+        </div>
         <button class="primary" id="copy">Lưu mục đã chọn</button>
+        <div id="items"></div>
       </div>
     </div>
   </section>
+  <div id="feedback">
   <div id="activity" hidden><progress max="1" value="0"></progress><button class="quiet" id="stop">Dừng</button></div>
   <output id="status" role="status" aria-live="polite"></output>
+  </div>
   <footer>Chỉ lưu tài liệu bạn sở hữu hoặc được phép sao chép.</footer>
 </main>
 <script type="module" src="panel.mjs"></script>

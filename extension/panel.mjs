@@ -1,5 +1,6 @@
-import { addPage, baseName, PDF, ppi, zip } from './format.mjs';
+import { baseName, ppi, zip } from './format.mjs';
 import { callPreview } from './preview.mjs';
+import { collectPages, zoomPreview } from './export.mjs';
 import { Drive, installSync } from './sync.mjs';
 
 const $ = id => document.getElementById(id);
@@ -108,20 +109,9 @@ $('images').onchange = async e => {
 };
 $('measure').onclick = measure;
 $('zoom').onclick = () => run(async signal => {
-  const {tabId,documentId,name} = source;
   const filename = $('name').value, total = $('pages').value;
-  for (let i=0;i<14;i++) {
-    signal.throwIfAborted();
-    progress('Đang tăng zoom trong Drive…',i/14);
-    if ((await callPreview(tabId,'zoom',{documentId,name})).done) break;
-    await new Promise(resolve=>setTimeout(resolve,480));
-  }
-  progress('Đang chờ Drive tải ảnh…',.95);
-  await new Promise(resolve=>setTimeout(resolve,1600));
-  signal.throwIfAborted();
-  const data = await callPreview(tabId,'probe');
-  if (data.documentId!==documentId || data.name!==name) throw new Error('Tài liệu đã thay đổi. Hãy đo lại.');
-  display({...data,tabId});
+  const data = await zoomPreview(source,signal,progress);
+  display(data);
   $('name').value = filename;
   if (!data.count) $('pages').value = total;
   say(Math.min(data.width,data.height)>=3200 ? 'Đã đạt mục tiêu. Giữ nguyên zoom trong lúc xuất.'
@@ -138,7 +128,7 @@ function download(file, name) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 async function exportPages(signal, trial) {
-  const {files,tabId,documentId} = source;
+  const {files} = source;
   const total = trial ? 1 : Number($('pages').value);
   if (!Number.isInteger(total) || total < 1 || total > 3000) throw new Error('Nhập tổng số trang từ 1 đến 3.000.');
   if (!trial && source.count && total !== source.count) throw new Error(`Đã phát hiện ${source.count} trang. Hãy đo lại nếu tổng số trang chưa đúng.`);
@@ -147,45 +137,13 @@ async function exportPages(signal, trial) {
   const cloud = drive && $('destination').value === 'cloud';
   const folder = format==='png' && !cloud && total>1 ? await window.showDirectoryPicker({mode:'readwrite'}) : null;
   if (cloud) await drive.connect(true, signal);
-  const pdf = format === 'pdf' ? new PDF() : null;
-  const pages = [], widths = [];
-  const id = crypto.randomUUID();
-  let began = false;
-  const end = () => callPreview(tabId,'end',{id,documentId}).catch(() => {});
-  try {
-    if (!files) {
-      const live = await callPreview(tabId,'begin',{id,documentId});
-      began = true;
-      signal.addEventListener('abort',end,{once:true});
-      if (live.url !== source.url || live.name !== source.name || live.width !== source.width || live.height !== source.height) {
-        throw new Error('Trang hoặc mức zoom đã thay đổi. Bấm Đo lại trước khi xuất.');
-      }
-    }
-    for (let i=1; i<=total; i++) {
-      signal.throwIfAborted();
-      progress(`Đang xử lý trang ${i}/${total}…`,(i-1)/total);
-      let image = files?.[i-1];
-      if (!files) {
-        const result = await callPreview(tabId,'next',{id,documentId});
-        signal.throwIfAborted();
-        image = await (await fetch(result.data)).blob();
-      }
-      const {width,height,file} = await addPage(pdf,image,signal);
-      widths.push(Math.min(width,height));
-      if (!pdf) pages.push({name:`${name} - ${String(i).padStart(4,'0')}.png`,file});
-    }
-  } finally {
-    signal.removeEventListener('abort',end);
-    if (began) await end();
-  }
-  signal.throwIfAborted();
-  const min = Math.min(...widths);
+  const {min,pages,pdf} = await collectPages({source,total,format,name,signal,notify:progress});
   if (!files && min < .9 * Math.min(source.width,source.height) &&
       !confirm(`Có trang chỉ đạt ${count(min)} px theo cạnh ngắn. Vẫn lưu tài liệu?`)) {
     throw new Error('Chưa lưu. Hãy chờ trang nét rồi thử lại.');
   }
   progress('Đang đóng gói…',.98);
-  const results = format === 'png' ? pages : [{name:name+'.'+format, file:pdf ? pdf.finish() : await zip(pages)}];
+  const results = format === 'png' ? pages : [{name:name+'.'+format, file:pdf || await zip(pages)}];
   let size = 0;
   for (const item of results) {
     signal.throwIfAborted();
@@ -214,10 +172,7 @@ for (const id of ['single','batch']) $(id).onclick = () => {
   for (const key of ['single','batch']) $(key).setAttribute('aria-pressed',String(key===id));
   say();
 };
-$('setup').hidden = configured;
-$('sync').hidden = $('savebox').hidden = !configured;
-if (configured) {
-  $('mode').textContent = 'Máy và Drive';
-  installSync({$,drive,progress,say,run});
-}
+$('savebox').hidden = !configured;
+if (configured) $('mode').textContent = 'Máy và Drive';
+installSync({$,drive,progress,say,run});
 measure();

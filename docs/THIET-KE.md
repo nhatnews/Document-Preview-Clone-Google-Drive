@@ -8,14 +8,21 @@
 - Khi xuất, extension cuộn từ trang đầu, chờ ảnh ổn định và kiểm tra số thứ tự nếu có. Kết thúc hoặc hủy sẽ khôi phục vị trí cuộn. Nếu tài liệu thiếu trang hoặc Chrome không cho đọc ảnh, công cụ báo lỗi trước khi phát hành PDF.
 - `format.mjs` chuyển ảnh sang RGB nền trắng, nén bằng `CompressionStream` theo dải 96 dòng rồi ghi một đối tượng ảnh cho mỗi trang PDF. Tệp ZIP chứa PNG đánh số. Không gửi ảnh đến máy chủ chuyển đổi.
 
+## Xuất thư mục bằng nhiều tab
+
+- `folders.mjs` mở danh sách Drive ở một tab tạm, cuộn và thu thập các mục theo ID trước khi chuyển sang thư mục con. Bản có OAuth có thể dùng danh sách và phiên bản qua API. Chế độ tải bản gốc vẫn kiểm tra `canDownload`.
+- Các tệp đã chọn vào hàng đợi với tối đa 1 đến 5 tab mở cùng lúc. `export.mjs` dùng chung logic zoom, đợi ảnh và đọc trang cho cả chế độ đơn và hàng loạt. Tab do extension mở được đóng khi hoàn tất, lỗi hoặc dừng nếu vẫn ở đường dẫn công việc.
+- Mỗi tab giữ thứ tự trang riêng, chờ ảnh đạt mục tiêu khi bật kiểm tra độ nét và đợi ghi trước khi nhận tệp kế tiếp. Tối đa hai tác vụ nén cùng lúc. Ghi tệp và lưu lịch sử lần lượt để tránh tạo trùng thư mục hoặc xung đột khi hai tab hoàn thành cùng lúc.
+- Chế độ không OAuth dựa vào ngày sửa và kích thước đã làm tròn trên giao diện. Không thể phát hiện chắc chắn thay đổi nếu hai thông tin này vẫn giống nhau.
+
 ## Quét thư mục
 
 `drive.mjs` giao tiếp với Google Drive API. `sync.mjs` lưu hai nhóm dữ liệu trong IndexedDB theo tài khoản, thư mục nguồn và nơi lưu.
 
 1. Lần quét hoàn chỉnh gần nhất lưu đường dẫn và thông tin phiên bản để so sánh, kể cả với tài liệu chỉ xem. Nếu một lần quét lỗi giữa chừng, danh sách lần trước vẫn được giữ.
-2. Lần ghi thành công gần nhất của mỗi tệp lưu thông tin nguồn và đích. Mục tải lỗi vẫn được đề xuất khi quét lại. Thiếu quyền tải sẽ vô hiệu hóa nút chọn tệp đó. Thư mục con được tạo khi lưu tài liệu đầu tiên ở nhánh tương ứng. Các thư mục đích do ứng dụng tạo trên Drive có dấu nhận diện để không quét ngược vào bản sao.
+2. Lần ghi thành công gần nhất của mỗi tệp lưu thông tin nguồn và đích. Mục tải lỗi vẫn được đề xuất khi quét lại. Chế độ tải bản gốc vô hiệu hóa tệp không được phép tải. Thư mục con được tạo khi lưu tài liệu đầu tiên ở nhánh tương ứng. Các thư mục đích do ứng dụng tạo trên Drive có dấu nhận diện để không quét ngược vào bản sao.
 
-Bản cục bộ được kiểm tra theo dung lượng và thời điểm sửa, bản Drive theo phiên bản tệp đích. So sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
+Bản cục bộ được kiểm tra theo dung lượng và thời điểm sửa, bản Drive theo phiên bản tệp đích. Khi có OAuth, so sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
 
 ## Giới hạn cần kiểm thử khi phát hành
 

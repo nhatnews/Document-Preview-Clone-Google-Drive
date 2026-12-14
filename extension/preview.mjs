@@ -66,7 +66,7 @@ export async function previewCommand(op, options = {}) {
       if (!button || previous) return {done:true};
       const {page,name} = identify();
       if (name !== options.name) fail('Đã chuyển sang tài liệu khác. Hãy đo lại.');
-      if (Math.min(page.w,page.h) >= 3200) return {done:true};
+      if (Math.min(page.w,page.h) >= (options.target || 3200)) return {done:true};
       button.click();
       return {done:false};
     }
@@ -101,7 +101,7 @@ export async function previewCommand(op, options = {}) {
     }
     // A viewer may recycle page elements. Track each page by its position in the scroll area.
     const limit = Date.now()+18000;
-    let stable = '', since = 0, lastAdvance = Date.now();
+    let stable = '', since = 0, lastAdvance = Date.now(), shortSide = 0;
     while (Date.now() < limit) {
       guard();
       const top = root === document.scrollingElement ? 0 : root.getBoundingClientRect().top;
@@ -121,13 +121,19 @@ export async function previewCommand(op, options = {}) {
         }
         const stamp = [Math.round(y),w,h,el.currentSrc].join(':');
         if (stable !== stamp) { stable = stamp; since = Date.now(); }
-        if (Date.now() - since >= 650 && !el.closest('[aria-busy=true]')) {
+        shortSide = Math.min(w,h);
+        if (shortSide >= (options.minimum || 0) && Date.now() - since >= 650 && !el.closest('[aria-busy=true]')) {
           const labelled = el.closest('[data-page-number], [aria-label^="Page " i], [aria-label^="Trang " i]');
           const label = labelled?.getAttribute('aria-label') || '';
           const pageNumber = Number(labelled?.dataset.pageNumber || label.match(/^(?:trang|page)\s*(\d+)\b/i)?.[1]);
           if (pageNumber && pageNumber !== s.read+1) fail(`Cần trang ${s.read+1} nhưng gặp trang ${pageNumber}. Hãy chờ Drive tải lại.`);
           if (w*h>48000000 || Math.max(w,h)>16384) fail('Trang quá lớn. Hãy giảm zoom một nấc.');
           if (el.decode) await el.decode();
+          if (!el.isConnected || dimensions(el)[0] !== w || dimensions(el)[1] !== h ||
+              stamp !== [Math.round(y),w,h,el.currentSrc].join(':')) {
+            stable = '';
+            continue;
+          }
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
           try {
@@ -150,6 +156,7 @@ export async function previewCommand(op, options = {}) {
       }
       await pause(105);
     }
+    if (shortSide && shortSide < options.minimum) fail(`Trang ${s.read+1} chỉ đạt ${shortSide} px, cần ${options.minimum} px.`);
     fail(`Chưa đọc được trang ${s.read+1}. Kiểm tra tổng số trang, kết nối và chế độ xem từng trang.`);
   } catch (error) {
     return {error: error.name === 'SecurityError' ?

@@ -1,11 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Drive, classify, diff, folderId, observation } from '../extension/drive.mjs';
+import { Drive, classify, classifyPreview, childPaths, diff, folderId, observation } from '../extension/drive.mjs';
+import {driveURL, locationFor, pool, limit} from '../extension/folders.mjs';
 import { baseName, ppi, validateSize, PDF } from '../extension/format.mjs';
 
 const dir = 'application/vnd.google-apps.folder';
 const doc = {id:'a',name:'Bài 1.pdf',mimeType:'application/pdf',capabilities:{canDownload:true},
   path:['Khóa học','Bài 1'],version:'3',md5Checksum:'abc',modifiedTime:'2026-02-10'};
+test('Drive preview and original downloads have separate inputs',()=>{
+  const item={...doc,capabilities:{canDownload:false}};
+  assert.equal(classifyPreview(item),'');
+  assert.match(classify(item),/Không có quyền tải/);
+  assert.ok(classifyPreview({...item,shortcut:true}));
+  assert.ok(classifyPreview({name:'Bài 1.mp4'}));
+  const link=locationFor('https://drive.google.com/drive/u/2/folders/abcDEfgH-1234?resourcekey=test');
+  assert.equal(driveURL(link,true),'https://drive.google.com/drive/folders/abcDEfgH-1234?authuser=2&resourcekey=test');
+  assert.throws(()=>driveURL({id:'../example'}));
+  const entries=childPaths(['root'],[doc,{...doc,id:'b'},{...doc,id:'c'}]);
+  assert.equal(new Set(entries.map(item=>item.path.join('/'))).size,3);
+});
+test('missing timestamps never claim a Drive listing is up to date',()=>{
+  const old={...doc,stamp:'1'};
+  assert.match(diff({...doc,fromList:true,modifiedTime:''},old,'1'),/Thiếu ngày/);
+  assert.match(diff({...doc,fromList:true,modifiedTime:'new'},old,'1'),/thay đổi/);
+});
+test('tab limit, ordered checkpoint writes and stop before the next job',async()=>{
+  const controller=new AbortController(), commit=limit(1);
+  const running=new Set(),written=[];
+  let peak=0,writing=0;
+  await pool([0,1,2,3,4,5],3,controller.signal,async item=>{
+    running.add(item);
+    peak=Math.max(peak,running.size);
+    await commit(async()=>{
+      assert.equal(++writing,1);
+      await new Promise(resolve=>setTimeout(resolve,5));
+      written.push(item);
+      writing--;
+    });
+    running.delete(item);
+  });
+  assert.equal(peak,3);
+  assert.deepEqual(written,[0,1,2,3,4,5]);
+  const started=[];
+  await assert.rejects(pool([1,2,3],1,controller.signal,async n=>{
+    started.push(n);
+    controller.abort();
+  }),{name:'AbortError'});
+  assert.deepEqual(started,[1]);
+});
 test('folder links and safe file names',()=>{
   assert.equal(folderId('https://drive.google.com/drive/u/0/folders/abcDEfgH-1234?usp=sharing'),'abcDEfgH-1234');
   assert.throws(()=>folderId('https://example.com/drive/folders/abcdefgh'));

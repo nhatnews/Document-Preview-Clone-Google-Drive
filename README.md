@@ -1,6 +1,6 @@
 # Nét PDF
 
-A Chrome extension for exporting Google Drive previews as high-resolution PDFs or PNGs. It preserves page proportions and supports incremental folder sync for files Google Drive allows you to download.
+A Chrome extension that opens Google Drive previews in parallel, zooms and scrolls through each document, and saves one high-resolution PDF per file. Scan again to find new and updated files.
 
 Giao diện tiếng Việt. Mỗi tài liệu được lưu thành một PDF riêng. Bạn có thể mở PDF bằng trình đọc thông thường hoặc nhập vào ứng dụng ghi chú trên iPad.
 
@@ -11,7 +11,23 @@ Giao diện tiếng Việt. Mỗi tài liệu được lưu thành một PDF ri�
 3. Chọn **Load unpacked** rồi chọn thư mục **`extension`** chứa `manifest.json`.
 4. Ghim biểu tượng **Nét PDF** lên thanh công cụ.
 
-Bản mặc định chạy trực tiếp trên máy. Bạn có thể xuất từng tài liệu hoặc ghép ảnh ngay sau khi cài. Phần đồng bộ thư mục và lưu trực tiếp lên Drive cần [cấu hình Google OAuth](#drive).
+Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần [cấu hình Google OAuth](#drive) khi muốn lưu trực tiếp vào Drive, dùng thông tin phiên bản chi tiết hoặc tải bản gốc qua API.
+
+## Xuất cả thư mục từ bản xem trước
+
+1. Mở thư mục nguồn trong Drive ở **dạng danh sách**, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết.
+2. Chọn **3 tab**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số tab trước khi giảm độ phân giải.
+3. Bấm **Chọn thư mục lưu trên máy** rồi **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để extension đọc danh sách và điều khiển các tab nó mở.
+4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Giữ bảng bên mở và để các tab làm việc tự cuộn, tự zoom và tự đóng.
+5. Lần cập nhật sau, chọn lại cùng thư mục đích và quét. Dùng **Chọn thay đổi** để quay về các mục được đề xuất. Mục bị lỗi vẫn được chọn để thử lại. Bấm **Dừng** để ngừng các tab đang chạy và giữ những tệp đã ghi xong.
+
+### Tốc độ và độ nét
+
+- Có thể chọn từ một đến năm tab. Mỗi tab xử lý một tệp và cuộn lần lượt từng trang. PDF giữ nguyên tỉ lệ ảnh. Mọi trang trong một tài liệu phải hoàn tất trước khi ghi tệp.
+- Mục tiêu 3.200 px áp dụng cho cạnh ngắn. Nếu trang vẫn mờ sau thời gian chờ, chế độ nghiêm ngặt báo số trang và giữ bản cũ. Nếu cần, có thể chọn 2.400 hoặc 1.600 px rồi quét lại. Tắt kiểm tra nghiêm ngặt cho phép dùng độ phân giải thực thấp hơn nếu ảnh các trang tương đối đồng đều.
+- Bản mặc định đọc danh sách tệp và thư mục con ngay trên giao diện Drive. Hỗ trợ PDF và thử nghiệm DOC/DOCX, PPT/PPTX khi Drive hiển thị bản xem trước dạng trang. Bỏ qua lối tắt và định dạng không phù hợp. Nếu không xác định được số trang, kiểm tra tệp ở chế độ **Tài liệu**.
+- Lịch sử gắn theo thư mục nguồn, tài khoản hoặc vị trí tài khoản trong trình duyệt và thư mục đích trên cùng bản cài. Chế độ giao diện so sánh ID, đường dẫn, ngày sửa và dung lượng Drive hiển thị. Nếu ngày sửa bị ẩn, các bản đã lưu được đánh dấu để kiểm tra thủ công. Hai lần sửa có cùng ngày và dung lượng hiển thị có thể bị bỏ sót. Chọn lại tệp để ép xuất hoặc dùng chế độ OAuth để đối chiếu phiên bản chi tiết hơn.
+
 
 ## Xuất một tài liệu
 
@@ -27,7 +43,7 @@ Bản mặc định chạy trực tiếp trên máy. Bạn có thể xuất từ
 
 <a id="drive"></a>
 
-## Đồng bộ thư mục và lưu trực tiếp lên Drive
+## Tùy chọn OAuth để lưu lên Drive và so sánh phiên bản
 
 Phần này dành cho người dùng tự cấu hình ứng dụng Google Cloud. Cần Node.js 20 trở lên để tạo bản cài, không cần máy chủ. Giữ thư mục `build/drive` ở cùng một đường dẫn để ID bản cài không đổi.
 
@@ -35,8 +51,8 @@ Phần này dành cho người dùng tự cấu hình ứng dụng Google Cloud.
 2. Trong [Google Cloud Console](https://console.cloud.google.com/), bật **Google Drive API**. Thiết lập màn hình đồng ý OAuth và thêm tài khoản thử nghiệm nếu ứng dụng ở chế độ Testing.
 3. Tạo [OAuth client cho Chrome Extension](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth) theo đúng ID vừa sao chép. Chỉ cần **Client ID**. Không nhập Client Secret, mật khẩu hoặc token vào dự án.
 4. Chạy `node tools/configure.mjs CLIENT_ID`, thay `CLIENT_ID` bằng chuỗi kết thúc bằng `.apps.googleusercontent.com`. Tại `chrome://extensions` bấm **Reload** cho bản `build/drive`. Có thể tắt bản mặc định để tránh nhầm biểu tượng.
-5. Đăng nhập Chrome bằng tài khoản có quyền đọc nguồn. Trong mục **Thư mục**, dán liên kết thư mục, chọn nơi lưu rồi bấm **Quét thư mục**. Khi lưu trên máy, chọn cùng thư mục đích trong những lần quét sau.
-6. Kiểm tra các mục được chọn trước khi bấm **Lưu mục đã chọn**. Thư mục con được tạo khi có tệp cần lưu. Với đích đám mây, bản sao nằm dưới **Drive của tôi / Nét PDF**.
+5. Đăng nhập Chrome bằng tài khoản có quyền đọc nguồn. Trong mục **Thư mục**, dán liên kết thư mục, chọn nơi lưu rồi bấm **Quét và so sánh**. Khi lưu trên máy, chọn cùng thư mục đích trong những lần quét sau.
+6. Chọn **Mở từng bản xem trước** để dùng tự động zoom và cuộn, hoặc **Tải bản gốc qua Drive API** cho các tệp được phép tải. Thư mục con được tạo khi có tệp cần lưu. Với đích đám mây, bản sao nằm dưới **Drive của tôi / Nét PDF**.
 
 | Khi quét lại | Cách xử lý |
 | --- | --- |
@@ -46,14 +62,14 @@ Phần này dành cho người dùng tự cấu hình ứng dụng Google Cloud.
 | Bản đích đã sửa | Cảnh báo và bỏ chọn |
 | Đổi tên hoặc di chuyển | Đề xuất lưu theo đường dẫn mới, giữ bản cũ |
 | Không còn thấy tệp nguồn | Giữ bản đã lưu |
-| Drive không cho tải | Chỉ hiển thị trạng thái và liên kết đến bài gốc |
+| Drive không cho tải bản gốc | Bỏ qua trong chế độ tải qua API |
 
-Đồng bộ một chiều và chỉ chạy khi bấm nút. Chế độ thư mục dùng Drive API để lấy PDF gốc hoặc xuất Google Docs, Sheets, Slides và Drawings sang PDF trong giới hạn của Google. Tệp chỉ xem bị khóa tải không được tự động xuất hàng loạt. Lưu ý Google có thể giới hạn kích thước bản xuất. Nếu một tệp gặp lỗi, quét lại để thử các mục còn thiếu.
+Đồng bộ một chiều theo thao tác của bạn. Chế độ bản gốc có thể lấy PDF gốc hoặc xuất Google Docs, Sheets, Slides và Drawings sang PDF trong giới hạn kích thước và quyền của Google. Chế độ xem trước chỉ đọc các trang hiển thị được trong phiên của bạn.
 
 ## Quyền và dữ liệu
 
 - Chỉ sử dụng với tài liệu bạn sở hữu hoặc được chủ sở hữu cho phép lưu. Kiểm tra quy định của khóa học hoặc tổ chức trước khi xuất.
-- Bản mặc định dùng `activeTab`, `scripting` và `sidePanel`. Xử lý trong trình duyệt, không có máy chủ trung gian, mã theo dõi hay dịch vụ OCR.
+- Bản mặc định dùng `activeTab`, `scripting` và `sidePanel`. Chế độ thư mục xin thêm quyền tùy chọn trên `https://drive.google.com/*`. Xử lý trong trình duyệt, không có máy chủ trung gian, mã theo dõi hay dịch vụ OCR.
 - Bản Drive dùng thêm `identity` và `www.googleapis.com`. [Phạm vi OAuth](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) `drive.readonly` cho phép đọc và tải các tệp mà tài khoản truy cập được, rộng hơn một thư mục. `drive.file` cho phép tạo và quản lý tệp do ứng dụng sử dụng. Chỉ cấp quyền cần thiết cho chức năng bạn chọn. Việc phát hành ứng dụng OAuth cho nhiều người có thể cần Google xác minh.
 - Nhật ký tên, ID, phiên bản, vị trí đích và tham chiếu thư mục cục bộ được lưu trong IndexedDB của bản cài. Gỡ extension có thể làm mất lịch sử so sánh. Nét bút trong bản riêng của ứng dụng iPad có thể không xuất hiện trong tệp đích.
 - Giao diện Drive có thể thay đổi. Nếu không thấy ảnh hoặc Chrome chặn đọc ảnh, hãy thử mở tài liệu ở tab riêng, dùng **Đo lại** hoặc chọn ảnh hợp lệ trên máy. Mỗi trang tối đa 48 triệu pixel, mỗi chiều không quá 16.384 px.
@@ -71,6 +87,6 @@ python -m pip install pypdf Pillow
 python tests/verify.py
 ```
 
-Kiểm thử trình duyệt dùng hồ sơ tạm, dữ liệu tự tạo, mô phỏng tab Drive và kiểm tra đồng bộ với hệ thống tệp riêng của trình duyệt. Để so trực tiếp với một PDF ảnh RGB nén Flate, chuẩn bị thư mục gồm `1.png`, `2.png`… trích nguyên vẹn theo thứ tự trang, chạy `node tests/browser.cjs THU_MUC_ANH` rồi `python tests/verify.py FILE_GOC.pdf`.
+Kiểm thử trình duyệt dùng hồ sơ tạm, dữ liệu tự tạo, mô phỏng nhiều tab Drive cuộn tải ảnh, kiểm tra đồng bộ với hệ thống tệp riêng của trình duyệt. Để so trực tiếp với một PDF ảnh RGB nén Flate, chuẩn bị thư mục gồm `1.png`, `2.png`… trích nguyên vẹn theo thứ tự trang, chạy `node tests/browser.cjs THU_MUC_ANH` rồi `python tests/verify.py FILE_GOC.pdf`.
 
 Xem [thiết kế và giới hạn](docs/THIET-KE.md). Lấy cảm hứng từ [Document Preview Exporter](https://chromewebstore.google.com/detail/document-preview-exporter/npapjbliocdhineglcjkmmmaddpgeono).

@@ -3,7 +3,7 @@ const api = 'https://www.googleapis.com/drive/v3/';
 const pdf = 'application/pdf';
 const dir = 'application/vnd.google-apps.folder';
 const editors = ['document','presentation','spreadsheet','drawing'].map(type=>'application/vnd.google-apps.'+type);
-const fields = 'id,name,mimeType,modifiedTime,version,md5Checksum,capabilities(canDownload),trashed,appProperties';
+const fields = 'id,name,mimeType,modifiedTime,version,md5Checksum,resourceKey,capabilities(canDownload),trashed,appProperties';
 
 export function folderId(value) {
   const input = value.trim();
@@ -16,12 +16,35 @@ export function classify(file) {
   if (!file.capabilities?.canDownload) return 'Chỉ xem · Không có quyền tải';
   return '';
 }
+export function classifyPreview(file) {
+  if (file.shortcut) return 'Bỏ qua lối tắt';
+  if (file.mimeType===pdf || /\.(pdf|docx?|pptx?)$/i.test(file.name)) return '';
+  return 'Chưa hỗ trợ xem trước loại tệp này';
+}
+export function childPaths(parent,children) {
+  const names=new Set(), entries=[];
+  for (const child of children.slice().sort((a,b)=>a.id.localeCompare(b.id))) {
+    if (child.appProperties?.netOutput) continue;
+    const base=baseName(child.name);
+    let name=base, duplicate=0;
+    while (names.has(name.toLowerCase())) {
+      duplicate++;
+      name=base+' - '+child.id.slice(-8)+(duplicate>1?'-'+duplicate:'');
+    }
+    names.add(name.toLowerCase());
+    entries.push({...child,path:[...parent,name]});
+  }
+  return entries;
+}
+export const sortByPath=(a,b)=>a.path.join('/').localeCompare(b.path.join('/'),'vi',{numeric:true});
 export function diff(item, prev, dest) {
   if (item.blocked) return item.blocked;
   if (!prev) return 'Mới';
   if (!dest) return 'Thiếu bản đã lưu';
   if (dest !== prev.stamp) return 'Bản đã lưu đã thay đổi';
   if (item.path.join('/') !== prev.path.join('/')) return 'Đổi tên hoặc vị trí';
+  if (item.fromList && !item.modifiedTime) return 'Thiếu ngày sửa · Kiểm tra thủ công';
+  if (item.fromList && (item.modifiedTime!==prev.modifiedTime || item.version!==prev.version)) return 'Có thay đổi ở nguồn';
   if (item.md5Checksum && prev.md5Checksum) return item.md5Checksum === prev.md5Checksum ? 'Đã lưu' : 'Có bản mới';
   if (item.modifiedTime !== prev.modifiedTime || item.version !== prev.version) return 'Cần kiểm tra';
   return 'Đã lưu';
@@ -83,18 +106,12 @@ export class Drive {
       seen.add(folder.id);
       update(folder.path.join(' / '));
       const children = await this.children(folder.id,signal);
-      const names = new Set();
-      for (const child of children.sort((a,b)=>a.id.localeCompare(b.id))) {
-        if (child.appProperties?.netOutput) continue;
-        let name = baseName(child.name);
-        if (names.has(name.toLowerCase())) name += ' - '+child.id.slice(-8);
-        names.add(name.toLowerCase());
-        const path = [...folder.path,name];
-        if (child.mimeType === dir) stack.push({id:child.id,path});
-        else files.push({...child,path,blocked:classify(child)});
+      for (const child of childPaths(folder.path,children)) {
+        if (child.mimeType === dir) stack.push({id:child.id,path:child.path});
+        else files.push({...child,blocked:classify(child)});
       }
     }
-    return files.sort((a,b)=>a.path.join('/').localeCompare(b.path.join('/'),'vi',{numeric:true}));
+    return files.sort(sortByPath);
   }
   async download(item,signal) {
     if (classify(item)) throw new Error(classify(item));

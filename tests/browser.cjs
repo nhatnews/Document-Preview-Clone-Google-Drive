@@ -81,6 +81,7 @@ async function files(page) {
   const manifestPath=path.join(fixture,'manifest.json');
   const manifest=JSON.parse(await fs.readFile(manifestPath,'utf8'));
   manifest.host_permissions=['https://drive.google.com/*'];
+  delete manifest.optional_host_permissions;
   manifest.permissions.push('identity');
   manifest.oauth2={client_id:'000000000000-fixture.apps.googleusercontent.com',scopes:['https://www.googleapis.com/auth/drive.file']};
   await fs.writeFile(manifestPath,JSON.stringify(manifest));
@@ -133,6 +134,8 @@ async function files(page) {
       });
     });
     await panel.click('#batch');
+    await panel.selectOption('#method','native');
+    await panel.click('#pick');
     await panel.fill('#folder','folder_test');
     const scan=async ()=>{
       await panel.click('#scan');
@@ -164,4 +167,107 @@ async function files(page) {
     assert.deepEqual(result,[['source','source'],['Demo (2).pdf','Demo.pdf']]);
     console.log('Incremental sync and non-destructive update checks passed.');
   });
+  delete manifest.oauth2;
+  manifest.permissions=manifest.permissions.filter(permission=>permission!=='identity');
+  await fs.writeFile(manifestPath,JSON.stringify(manifest));
+  await launch(fixture, async (ctx,panel)=>{
+    await ctx.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      const file=images[Number(url.pathname.match(/^\/(\d+)\.png$/)?.[1])-1];
+      return file ? route.fulfill({path:file,contentType:'image/png'}) : route.abort();
+    });
+    await testBatch(ctx,panel);
+  });
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Model a folder that has no Download buttons. The only input is rendered page images.
+async function testBatch(ctx,panel) {
+  await panel.bringToFront();
+  let rev=1, remove=false, peak=0;
+  const before=ctx.pages().length;
+  ctx.on('page',()=>{peak=Math.max(peak,ctx.pages().length-before);});
+  const names=['First.pdf','Second.pdf','Third.pdf'];
+  const list=(id,name,isFolder=false,date=1)=>`<div data-id="${id}" role="row">
+    <div data-tooltip="${name} ${isFolder?'Thư mục':'PDF'}" data-id="${id}">${name}</div>
+    <div data-column-field="5">2026-01-0${date}</div>
+    <div data-column-field="3">41 KB</div></div>`;
+  const root=()=>list('folder_02','Chapter 1',true)+list('file00001',names[0],false,rev)+
+    (remove?'':list('file00002',names[1]));
+  const seen=[];
+  await ctx.route('https://drive.google.com/drive/folders/**',route=>{
+    const top=route.request().url().endsWith('folder_01');
+    const title=top?'Course':'Chapter 1';
+    return route.fulfill({contentType:'text/html; charset=utf-8',body:`<title>${title} - Google Drive</title>
+    <main role="main"><div role="grid">${top?root():list('file00003',names[2])}</div></main>`});
+  });
+  await ctx.route('https://drive.google.com/file/d/**',route=>{
+    const index=Number(route.request().url().split('/').at(-2).slice(-1));
+    seen.push(index);
+    // The second page only appears after the viewer scrolls down.
+    const body=`<!doctype html><title>${names[index-1]} - Google Drive</title>
+      <style>main{height:400px;overflow:auto}img{width:650px;display:block;margin:16px}</style>
+      <main role="document"><img src="/1.png" aria-label="Page 1 of 2">
+      <div style="height:900px"></div></main>
+      <script>
+      const root=document.querySelector('main');
+      root.onscroll=()=>{if(root.scrollTop>50){
+        root.onscroll=null;
+        const img=document.createElement('img');img.src='/2.png';
+        img.setAttribute('aria-label','Page 2 of 2');root.lastElementChild.replaceWith(img);
+      }};
+      </script>`;
+    return route.fulfill({contentType:'text/html; charset=utf-8',body});
+  });
+  await panel.evaluate(()=>{
+    // Let Playwright attach its offline routes before an extension-created tab navigates.
+    const create=chrome.tabs.create.bind(chrome.tabs);
+    chrome.tabs.create=async options=>{
+      const tab=await create({...options,url:'about:blank'});
+      await new Promise(resolve=>setTimeout(resolve,250));
+      return chrome.tabs.update(tab.id,{url:options.url});
+    };
+    window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('output',{create:true});
+  });
+  await panel.click('#batch');
+  await panel.click('#pick');
+  await panel.fill('#folder','https://drive.google.com/drive/folders/folder_01');
+  if (!input) await panel.uncheck('#strict');
+  const click=async button=>{
+    await panel.click(button);
+    await panel.waitForSelector('#activity',{state:'hidden',timeout:110000});
+    const state=await panel.locator('#status').textContent();
+    if(await panel.locator('output.bad').count()) throw Error(state+' '+await panel.locator('#items').innerText());
+  };
+  await click('#scan');
+  assert.equal(await panel.locator('#items input:checked').count(),3);
+  await click('#copy');
+  assert.equal(peak,3);
+  assert.equal(ctx.pages().length,before);
+  assert.deepEqual(seen.sort(),[1,2,3]);
+  await click('#scan');
+  assert.equal(await panel.locator('#items input:checked').count(),0);
+  rev=2;remove=true;
+  await click('#scan');
+  assert.equal(await panel.locator('#items input:checked').count(),1);
+  assert.match(await panel.locator('#items').innerText(),/Giữ bản đã lưu/);
+  await click('#copy');
+  assert.deepEqual(seen,[1,2,3,1]);
+  const saved=await panel.evaluate(async()=>{
+    const files=[];
+    async function walk(dir,prefix) {
+      for await(const item of dir.values()){
+        if(item.kind==='directory') await walk(item,prefix+item.name+'/');
+        else {
+          const file=await item.getFile();
+          const header=await file.slice(0,120).text();
+          if(!header.startsWith('%PDF-1.7')) throw Error('invalid PDF');
+          files.push(prefix+item.name);
+        }
+      }
+    }
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('output'),'');
+    return files.sort();
+  });
+  assert.deepEqual(saved,['Course/Chapter 1/Third.pdf','Course/First (2).pdf','Course/First.pdf','Course/Second.pdf']);
+  console.log('Parallel preview, lazy scroll, nested paths, incremental rescan and old versions OK');
+}
