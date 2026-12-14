@@ -16,21 +16,33 @@ export async function selectDirectory() {
   throw new Error('Chưa có quyền đọc và ghi. Chọn một thư mục con rồi cho phép Chrome truy cập.');
 }
 
-// Chrome may dismiss the directory permission prompt in a side panel.
-// A regular tab can show it. BroadcastChannel preserves the directory handle.
+// Chrome can revoke a session grant when the last extension tab closes, even
+// with the side panel open. Keep the picker until the panel releases the folder.
 export async function pickDirectory(signal) {
   const currentTab = await chrome.tabs.getCurrent();
   signal.throwIfAborted();
-  if (currentTab) return selectDirectory();
+  if (currentTab) {
+    const folder = await selectDirectory();
+    return folder && {folder};
+  }
+  const [previous] = await chrome.tabs.query({active:true,currentWindow:true});
+  signal.throwIfAborted();
   const id = crypto.randomUUID();
   const url = chrome.runtime.getURL('picker.html#'+id);
-  const tab = await chrome.tabs.create({url});
+  const tab = await chrome.tabs.create({url,windowId:previous?.windowId,openerTabId:previous?.id});
   const channel = new BroadcastChannel(id);
-  const closePicker = () => channel.postMessage('close');
-  window.addEventListener('pagehide',closePicker);
-  let removed, stop;
+  let closed = false;
+  const release = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener('pagehide',release);
+    channel.postMessage('close');
+    channel.close();
+  };
+  window.addEventListener('pagehide',release);
+  let removed, stop, folder;
   try {
-    return await new Promise((resolve,reject) => {
+    folder = await new Promise((resolve,reject) => {
       removed = tabId => { if (tabId === tab.id) resolve(null); };
       stop = () => reject(signal.reason);
       chrome.tabs.onRemoved.addListener(removed);
@@ -39,14 +51,15 @@ export async function pickDirectory(signal) {
       channel.onmessage = event => resolve(event.data);
       channel.onmessageerror = () => reject(new Error('Không nhận được thư mục. Hãy chọn lại.'));
     });
+    signal.throwIfAborted();
+    if (!folder) return null;
+    channel.postMessage('ready');
+    return {folder,release};
   } finally {
-    window.removeEventListener('pagehide',closePicker);
     chrome.tabs.onRemoved.removeListener(removed);
     signal.removeEventListener('abort',stop);
-    // Acknowledge receipt on this picker's private channel. The panel may
-    // not be able to see the helper URL in chrome.tabs.get().
-    closePicker();
-    channel.close();
+    channel.onmessage = channel.onmessageerror = null;
+    if (!folder || signal.aborted) release();
     // Stop can run before the new tab has installed its message listener.
     if (signal.aborted) {
       const current = await chrome.tabs.get(tab.id).catch(()=>null);

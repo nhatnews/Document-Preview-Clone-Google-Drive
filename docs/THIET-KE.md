@@ -23,7 +23,9 @@
 1. Lần quét hoàn chỉnh gần nhất lưu đường dẫn và thông tin phiên bản để so sánh, kể cả với tài liệu chỉ xem. Nếu một lần quét lỗi giữa chừng, danh sách lần trước vẫn được giữ.
 2. Lần ghi thành công gần nhất của mỗi tệp lưu thông tin nguồn và đích. Mục tải lỗi vẫn được đề xuất khi quét lại. Chế độ tải bản gốc vô hiệu hóa tệp không được phép tải. Thư mục con được tạo khi lưu tài liệu đầu tiên ở nhánh tương ứng. Các thư mục đích do ứng dụng tạo trên Drive có dấu nhận diện để không quét ngược vào bản sao.
 
-Với đích trên máy, `local.mjs` mở `picker.html` trong tab riêng để Chrome có thể hiện yêu cầu cấp quyền. Tab chuyển tham chiếu thư mục qua `BroadcastChannel` riêng cho lần chọn đó và tự đóng khi bảng bên xác nhận đã nhận được kết quả. Khi bản ghi nhớ khớp nguồn, kiểm tra lại quyền trước khi dùng. So sánh tệp cục bộ theo dung lượng và thời điểm sửa. Khi có OAuth, so sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
+Với đích trên máy, `local.mjs` mở `picker.html` trong tab riêng để Chrome có thể hiện yêu cầu cấp quyền. Tab chuyển tham chiếu thư mục qua `BroadcastChannel` riêng cho lần chọn đó. Chrome có thể thu hồi quyền theo phiên khi tab cuối cùng của tiện ích đóng dù bảng bên vẫn mở. Vì vậy tab chọn thư mục chuyển về nền, chỉ tự đóng khi bảng bên đóng, đổi nơi lưu hoặc phát hiện mất quyền. Hủy đổi thư mục vẫn giữ tab của lựa chọn cũ. Khi mở `panel.html` trực tiếp trong tab, tiện ích chọn thư mục ngay trong tab đó.
+
+Khi bản ghi nhớ khớp nguồn, kiểm tra lại quyền trước khi dùng. So sánh tệp cục bộ theo dung lượng và thời điểm sửa. Khi có OAuth, so sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
 
 ## Tải thư mục lên Drive
 
@@ -35,6 +37,7 @@ Với đích trên máy, `local.mjs` mở `picker.html` trong tab riêng để C
 
 - Thử cả liên kết tệp riêng và xem trước mở từ thư mục. Kiểm tra tên, trang đầu, giữa, cuối và tài liệu có trang ngang. Nếu giao diện Drive đổi, cần kiểm tra lại việc nhận diện khung, số trang và nút zoom.
 - Khi thử đồng bộ, luôn dùng một thư mục mẫu. Quét hai lần liên tiếp, thêm một tệp, thay đổi nguồn và đích riêng rẽ, di chuyển hoặc xóa tệp nguồn, ngắt kết nối giữa chừng. Kiểm tra lại trước khi ghi đè và bảo toàn bản cũ theo mặc định.
+- Thử quyền theo phiên bằng một thư mục thật trên máy, mở bảng bên từ Drive và đóng các tab Nét PDF khác trước khi chọn. Sau khi cấp quyền một lần, kiểm tra tab chọn thư mục ở nền, quét, xuất PDF và quét lại. Đóng bảng bên và kiểm tra tab giữ quyền đã tự đóng.
 - Bộ kiểm thử ngoại tuyến thay Drive bằng dữ liệu mẫu. Luồng đồng ý OAuth và ghi lên Drive thật cần xác minh bằng ứng dụng Google Cloud đã cấu hình cho ID extension được cài.
 
 [Quyền thao tác và phiên bản tệp](https://developers.google.com/workspace/drive/api/reference/rest/v3/files) · [Duyệt thư mục](https://developers.google.com/workspace/drive/api/guides/search-files) · [Tải và xuất tài liệu](https://developers.google.com/workspace/drive/api/guides/manage-downloads) · [Chọn thư mục trên máy](https://developer.chrome.com/docs/capabilities/web-apis/file-system-access)

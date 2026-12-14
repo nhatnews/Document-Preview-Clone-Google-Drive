@@ -378,9 +378,14 @@ async function testLocalPicker(ctx,page) {
   await direct.evaluate(()=>{
     window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Direct',{create:true});
   });
-  await Promise.all([direct.waitForEvent('close',{timeout:5000}),direct.click('#choose')]);
+  await direct.click('#choose');
+  await direct.waitForSelector('#choose',{state:'hidden',timeout:5000});
+  await page.waitForFunction(async()=>(await chrome.tabs.getCurrent()).active,null,{timeout:5000});
   await page.waitForFunction(()=>field('scan').matches(':enabled'));
   assert.match(await page.evaluate(()=>field('pick').textContent),/Direct/);
+  assert.equal(await page.evaluate(()=>field('localHint').hidden),false);
+  assert.equal(direct.isClosed(),false,'keep a normal extension tab for the session grant');
+  const released=direct.waitForEvent('close',{timeout:5000});
   await page.evaluate(()=>{
     const proto=side().FileSystemDirectoryHandle.prototype;
     const query=proto.queryPermission;
@@ -390,7 +395,9 @@ async function testLocalPicker(ctx,page) {
     field('scan').click();
   });
   await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  await released;
   assert.match(await page.evaluate(()=>field('status').textContent),/không còn quyền/);
+  assert.equal(await page.evaluate(()=>field('localHint').hidden),true);
   const retry=await openPicker('scan');
   await retry.evaluate(()=>{
     window.showDirectoryPicker=async({mode})=>{
@@ -398,7 +405,8 @@ async function testLocalPicker(ctx,page) {
       return (await navigator.storage.getDirectory()).getDirectoryHandle('Selected',{create:true});
     };
   });
-  await Promise.all([retry.waitForEvent('close',{timeout:5000}),retry.click('#choose')]);
+  await retry.click('#choose');
+  await retry.waitForSelector('#choose',{state:'hidden',timeout:5000});
   await page.waitForFunction(()=>field('scan').matches(':enabled'));
   assert.match(await page.evaluate(()=>field('pick').textContent),/Selected/);
   assert.match(await page.evaluate(()=>field('status').textContent),/Đã quét 1 tệp/);
@@ -407,18 +415,25 @@ async function testLocalPicker(ctx,page) {
   await page.waitForFunction(()=>field('scan').matches(':enabled'));
   assert.match(await page.evaluate(()=>field('pick').textContent),/Selected/);
   assert.equal(await page.evaluate(()=>field('report').hidden),false);
-  await page.evaluate(()=>side().location.reload());
+  assert.equal(retry.isClosed(),false,'cancelling a change must preserve the current folder');
+  const replacement=await openPicker('pick');
+  await replacement.evaluate(()=>{
+    window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Replacement',{create:true});
+  });
+  await Promise.all([retry.waitForEvent('close',{timeout:5000}),replacement.click('#choose')]);
+  await page.waitForFunction(()=>field('pick').textContent.includes('Replacement') && field('scan').matches(':enabled'));
+  await Promise.all([replacement.waitForEvent('close',{timeout:5000}),page.evaluate(()=>side().location.reload())]);
   await page.waitForFunction(()=>field('batch')?.onclick && field('many').hidden);
   await page.evaluate(()=>{
     field('folder').value='local_test';
     field('folder').dispatchEvent(new Event('input'));
   });
-  await page.waitForFunction(()=>field('pick').textContent.includes('Selected'));
+  await page.waitForFunction(()=>field('pick').textContent.includes('Replacement'));
   await page.evaluate(()=>{
     field('folder').value='other_source';
     field('folder').dispatchEvent(new Event('input'));
   });
-  assert.doesNotMatch(await page.evaluate(()=>field('pick').textContent),/Selected/);
+  assert.doesNotMatch(await page.evaluate(()=>field('pick').textContent),/Replacement/);
   console.log('Side panel picker, cancellation, scan and folder restore passed.');
 }
 

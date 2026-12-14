@@ -17,9 +17,11 @@ Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần 
 
 1. Mở thư mục nguồn trong Drive, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết. Khi quét qua giao diện Drive tiếng Việt hoặc tiếng Anh, Nét PDF tự chuyển từ lưới sang danh sách trong tab quét, kể cả với thư mục con.
 2. Chọn **3 cửa sổ**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số cửa sổ trước khi giảm độ phân giải.
-3. Bấm **Chọn thư mục lưu trên máy**. Trong tab Nét PDF vừa mở, bấm **Chọn thư mục** và cho phép đọc, ghi tệp. Tab tự đóng khi bảng bên nhận được thư mục. Kiểm tra tên ở dòng **Lưu tại** rồi bấm **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để đọc danh sách và điều khiển các tab tiện ích mở.
+3. Bấm **Chọn thư mục lưu trên máy**. Trong tab Nét PDF vừa mở, bấm **Chọn thư mục** và cho phép đọc, ghi tệp. **Giữ tab “Thư mục lưu · Nét PDF” mở ở nền** để Chrome duy trì quyền truy cập. Tab này tự đóng khi bạn đóng bảng bên hoặc đổi nơi lưu. Kiểm tra tên ở dòng **Lưu tại** rồi bấm **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để đọc danh sách và điều khiển các tab tiện ích mở.
 4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Bạn có thể ở tab gốc. Giữ bảng bên mở và tránh thu nhỏ, đóng hay điều khiển các cửa sổ xử lý.
 5. Lần sau, kiểm tra thư mục đích rồi quét lại. Nét PDF có thể nhớ thư mục vừa chọn cho cùng nguồn nếu Chrome vẫn cho phép truy cập. Nếu chưa có nơi lưu, **Quét và so sánh** sẽ mở tab chọn thư mục rồi tiếp tục quét. Dùng **Chọn thay đổi** để quay về các mục được đề xuất. Mục bị lỗi vẫn được chọn để thử lại. Bấm **Dừng** để ngừng các tab đang chạy và giữ những tệp đã ghi xong.
+
+Nếu gặp thông báo **“Chrome không còn quyền đọc và ghi thư mục này”** sau khi bấm **Allow**, hãy kiểm tra phiên bản ở `chrome://extensions`. Với bản 0.3.2 trở về trước, cập nhật thư mục `extension` tại vị trí đã cài rồi bấm **Reload**. Chọn lại thư mục lưu và để tab Nét PDF mở đến khi xuất xong. Chrome có thể [thu hồi quyền theo phiên khi tab cuối cùng của tiện ích đóng](https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api).
 
 ### Tốc độ và độ nét
 

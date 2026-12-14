@@ -68,15 +68,18 @@ async function writeLocal(root,row,file,replace,signal) {
 }
 
 export function installSync({$,drive,progress,say,run}) {
-  let session, localRoot, remembered;
+  let session, localRoot, releaseFolder, remembered;
   const preview = ()=>$('method').value==='preview';
   const local = ()=>$('target').value==='local';
   const target = ()=>Number($('qualityGoal').value);
   const reset = () => {session = undefined; $('report').hidden = true; say();};
   const closePicker=drive && installDrivePicker({$,drive,run,progress,reset});
   const duplicateState='Trùng tên trên Drive · Bỏ qua';
-  function setLocalRoot(folder) {
+  function setLocalRoot(folder,release) {
+    releaseFolder?.();
+    releaseFolder = release;
     localRoot = folder;
+    $('localHint').hidden = !release;
     $('pick').textContent = folder ? 'Lưu tại '+(folder.name||'thư mục đã chọn')+' · Đổi thư mục'
       : 'Chọn thư mục lưu trên máy';
   }
@@ -91,12 +94,13 @@ export function installSync({$,drive,progress,say,run}) {
   }
   async function chooseFolder(signal) {
     progress('Chọn thư mục và cho phép Nét PDF đọc, ghi tệp.',0);
-    const folder = await pickDirectory(signal);
+    const selection = await pickDirectory(signal);
     signal.throwIfAborted();
-    if (!folder) throw new Error(localRoot ? 'Đã hủy đổi thư mục. Vẫn giữ thư mục cũ.' : 'Chưa chọn thư mục. Bấm chọn lại để tiếp tục.');
+    if (!selection) throw new Error(localRoot ? 'Đã hủy đổi thư mục. Vẫn giữ thư mục cũ.' : 'Chưa chọn thư mục. Bấm chọn lại để tiếp tục.');
+    const {folder,release} = selection;
     reset();
     remembered = undefined;
-    setLocalRoot(folder);
+    setLocalRoot(folder,release);
     await storage('lastLocalRoot',{folder,source:sourceKey()});
     say('Đã chọn '+(folder.name||'thư mục lưu trên máy')+'.','good');
   }
@@ -105,10 +109,11 @@ export function installSync({$,drive,progress,say,run}) {
     remembered = undefined;
     setLocalRoot(null);
     reset();
-    throw new Error('Chrome không còn quyền đọc và ghi thư mục này. Hãy chọn lại thư mục và cấp quyền.');
+    throw new Error('Chrome không còn quyền đọc và ghi thư mục này. Hãy chọn lại thư mục, cấp quyền và giữ tab Nét PDF mở đến khi xuất xong.');
   }
   const showSettings=()=>{
     closePicker?.();
+    if (!local() && releaseFolder) setLocalRoot(null);
     $('previewOptions').hidden=!preview();
     $('pick').hidden=!local();
     $('driveTarget').hidden=local() || !drive;
