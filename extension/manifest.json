@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Nét • PDF từ trang xem trước",
+  "description": "Đo độ phân giải, giữ tỉ lệ trang và lưu tài liệu được phép sao chép thành PDF hoặc ảnh PNG.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "sidePanel"],
+  "action": { "default_title": "Mở Nét PDF" },
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

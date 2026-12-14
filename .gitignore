@@ -1,0 +1,12 @@
+example/
+output/
+tmp/
+build/
+node_modules/
+*.zip
+*.log
+.env*
+.DS_Store
+Thumbs.db
+credentials*.json
+client_secret*.json
