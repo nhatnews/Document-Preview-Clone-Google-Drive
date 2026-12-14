@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chọn thư mục lưu · Nét PDF</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <img src="icons/48.png" alt="" width="34" height="34">
+    <strong>Nét <span>PDF</span></strong>
+  </header>
+  <main>
+    <h1>Chọn thư mục lưu trên máy</h1>
+    <p>Chọn một thư mục rồi cho phép Chrome đọc và ghi tệp. Tab này sẽ tự đóng khi bảng bên nhận được thư mục.</p>
+    <button id="choose" class="primary">Chọn thư mục</button>
+    <button id="cancel" class="quiet wide">Hủy</button>
+    <output id="status" role="status" class="bad"></output>
+  </main>
+  <script type="module" src="picker.mjs"></script>
+</body>
+</html>

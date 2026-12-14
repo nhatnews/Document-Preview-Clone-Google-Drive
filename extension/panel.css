@@ -76,3 +76,19 @@ article a {color:var(--blue);}
 #summary { font-size:13px; }
 #previewOptions { margin-top:14px; padding:1px 13px 2px; border:1px solid #d8e6fe; background:#eaf1ff; border-radius:12px; }
 #previewOptions p {font-size:12px;}
+fieldset {min-width:0; border:0; padding:0; margin:0;}
+#driveSetup, #picker {background:white; border:1px solid var(--stroke); border-radius:12px; padding:12px; margin-top:10px;}
+#driveSetup a {font-size:13px; color:var(--blue);}
+#installId {white-space:pre-line; color:var(--ink); user-select:text;}
+#driveTarget .heading {margin-top:8px;}
+#driveTarget label, #picker .heading {margin:0;}
+#driveTarget p {font-size:12px; margin:7px 0 0;}
+#driveHint {color:var(--ink);}
+#breadcrumb {font-size:13px; overflow-wrap:anywhere; flex:1;}
+#folderList {max-height:28vh; overflow:auto; margin:6px 0 12px; scrollbar-width:thin;}
+#folderList button {display:flex; width:100%; text-align:left; gap:9px; font-size:13px; font-weight:400; align-items:center; overflow-wrap:anywhere;}
+#folderList button::before {content:''; flex:none; width:17px; height:13px; background:#627da7; clip-path:polygon(0 0,40% 0,54% 18%,100% 18%,100% 100%,0 100%);}
+#folderList button::after {content:'›'; color:var(--muted); margin-left:auto;}
+#folderList p {padding:8px;}
+#targetName {margin:3px 0 8px;}
+#targetName a {color:var(--blue);}

@@ -73,6 +73,11 @@ async function files(page) {
     assert.deepEqual(await fs.readFile(path.join(out,'one.png')),await fs.readFile(images[0]));
     await page.click('#batch');
     assert.ok(await page.locator('#setup').isVisible());
+    await page.selectOption('#target','cloud');
+    assert.ok(await page.locator('#driveSetup').isVisible());
+    assert.ok(await page.locator('#scan').isHidden());
+    await page.selectOption('#target','local');
+    assert.ok(await page.locator('#scan').isVisible());
   });
   // The test-only copy can read the in-memory fixture without clicking a toolbar icon.
   // Abort every external request. No account or network access is used.
@@ -80,11 +85,13 @@ async function files(page) {
   await fs.cp(root,fixture,{recursive:true});
   const manifestPath=path.join(fixture,'manifest.json');
   const manifest=JSON.parse(await fs.readFile(manifestPath,'utf8'));
-  manifest.host_permissions=['https://drive.google.com/*'];
+  manifest.host_permissions=['https://drive.google.com/*','https://www.googleapis.com/*'];
   delete manifest.optional_host_permissions;
   manifest.permissions.push('identity');
-  manifest.oauth2={client_id:'000000000000-fixture.apps.googleusercontent.com',scopes:['https://www.googleapis.com/auth/drive.file']};
+  manifest.oauth2={client_id:'000000000000-fixture.apps.googleusercontent.com',
+    scopes:['https://www.googleapis.com/auth/drive.file','https://www.googleapis.com/auth/drive.readonly']};
   await fs.writeFile(manifestPath,JSON.stringify(manifest));
+  await launch(fixture,testDriveSync);
   await launch(fixture, async (ctx,panel)=>{
     const tab = await ctx.newPage();
     await tab.setViewportSize({width:850,height:600});
@@ -168,17 +175,211 @@ async function files(page) {
     console.log('Incremental sync and non-destructive update checks passed.');
   });
   delete manifest.oauth2;
+  manifest.host_permissions=['https://drive.google.com/*'];
   manifest.permissions=manifest.permissions.filter(permission=>permission!=='identity');
   await fs.writeFile(manifestPath,JSON.stringify(manifest));
   await launch(fixture, async (ctx,panel)=>{
     await ctx.route('**/*',route=>{
       const url=new URL(route.request().url());
+      if (url.protocol==='chrome-extension:') return route.continue();
       const file=images[Number(url.pathname.match(/^\/(\d+)\.png$/)?.[1])-1];
       return file ? route.fulfill({path:file,contentType:'image/png'}) : route.abort();
     });
+    await testLocalPicker(ctx,panel);
     await testBatch(ctx,panel);
   });
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Exercise real list, download and upload requests against an offline Drive.
+async function testDriveSync(ctx,panel) {
+  const dir='application/vnd.google-apps.folder';
+  const folder=(id,name,write=true)=>({id,name,mimeType:dir,capabilities:{canAddChildren:write,canListChildren:true}});
+  const file=(id,name)=>({id,name,mimeType:'application/pdf',version:'1',capabilities:{canDownload:true}});
+  const root=folder('my_root_1','My Drive'), source=folder('source_1','Học kỳ 1');
+  const dest=folder('target_1','Ôn thi'), other=folder('target_2','Tài liệu');
+  const sub=folder('source_2','Đề thi');
+  const tree={
+    [root.id]:[dest,other,folder('readonly','Chỉ xem',false),source],
+    [source.id]:[file('doc_1','Bài 1.pdf'),file('doc_2','Bài 2.pdf'),sub],
+    [sub.id]:[file('doc_3','Bài 1.pdf')],
+    [dest.id]:[file('old_doc','BÀI 1.PDF')],
+    [other.id]:[],readonly:[]
+  };
+  const downloads=[],writes=[],unexpected=[];
+  let pending;
+  await panel.evaluate(()=>{
+    chrome.identity.getAuthToken=async({scopes})=>({token:'test-only',grantedScopes:scopes});
+  });
+  await ctx.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    const path=url.pathname, method=req.method();
+    if (url.hostname!=='www.googleapis.com' || req.headers().authorization!=='Bearer test-only') {
+      unexpected.push(req.url());
+      return route.abort();
+    }
+    if (path==='/drive/v3/about') return route.fulfill({json:{user:{permissionId:'account',emailAddress:'test@example.com'}}});
+    if (method==='GET' && path==='/drive/v3/files') {
+      const q=url.searchParams.get('q');
+      const id=q.split("'")[1];
+      let files=tree[id];
+      if (q.includes('mimeType=')) files=files.filter(f=>f.mimeType===dir);
+      return route.fulfill({json:{files}});
+    }
+    if (method==='GET' && path.startsWith('/drive/v3/files/')) {
+      const id=path.split('/').at(-1);
+      if (url.searchParams.has('alt')) {
+        downloads.push(id);
+        return route.fulfill({body:'%PDF-1.7 fixture',contentType:'application/pdf'});
+      }
+      const info=id==='root' ? root : Object.values(tree).flat().find(f=>f.id===id);
+      if (info) return route.fulfill({json:info});
+    }
+    if (method==='POST' && path==='/drive/v3/files') {
+      const {parents,name}=req.postDataJSON();
+      const child=folder('created_1',name);
+      tree[parents[0]].push(child);
+      tree[child.id]=[];
+      writes.push(['folder',parents[0],name]);
+      return route.fulfill({json:child});
+    }
+    if (method==='POST' && path==='/upload/drive/v3/files') {
+      pending=req.postDataJSON();
+      return route.fulfill({headers:{location:'https://www.googleapis.com/upload/mock'}});
+    }
+    if (method==='PUT' && path==='/upload/mock') {
+      const {parents,name}=pending;
+      const result=file('uploaded',name);
+      tree[parents[0]].push(result);
+      writes.push(['file',parents[0],name,req.postData()]);
+      return route.fulfill({json:result});
+    }
+    unexpected.push(method+' '+path);
+    return route.abort();
+  });
+  const click=async selector=>{
+    await panel.click(selector);
+    await panel.waitForSelector('#activity',{state:'hidden',timeout:6000});
+    assert.deepEqual(unexpected,[]);
+    assert.equal(await panel.locator('output.bad').count(),0,await panel.locator('#status').textContent());
+  };
+  await panel.click('#batch');
+  await panel.selectOption('#method','native');
+  await panel.selectOption('#target','cloud');
+  await panel.fill('#folder',source.id);
+  await click('#browse');
+  await click('#folderList button:has-text("Chỉ xem")');
+  assert.ok(await panel.locator('#chooseFolder').isDisabled());
+  await click('#up');
+  await click('#folderList button:has-text("Ôn thi")');
+  await click('#chooseFolder');
+  assert.match(await panel.inputValue('#driveFolder'),/folders\/target_1$/);
+  await click('#scan');
+  assert.match(await panel.innerText('#targetName'),/Ôn thi.*test@example.com/);
+  assert.deepEqual(writes,[]);
+  assert.equal(await panel.locator('#items input:disabled').count(),1);
+  await click('#clear');
+  assert.ok(await panel.locator('#copy').isDisabled());
+  await click('#selectAll');
+  assert.equal(await panel.locator('#items input:checked').count(),2);
+  await panel.screenshot({path:path.join(out,'drive.png'),fullPage:true});
+  tree[dest.id].push(file('added_after_scan','Bài 2.pdf'));
+  await click('#copy');
+  assert.match(await panel.innerText('#status'),/Bỏ qua 1 tệp trùng/);
+  assert.deepEqual(downloads,['doc_2','doc_3']);
+  assert.deepEqual(writes,[['folder',dest.id,sub.name],['file','created_1','Bài 1.pdf','%PDF-1.7 fixture']]);
+  await click('#selectAll');
+  assert.equal(await panel.locator('#items input:checked').count(),0);
+  tree[sub.id][0].version='2';
+  await click('#scan');
+  assert.equal(await panel.locator('#items input:disabled').count(),3);
+  assert.equal(await panel.locator('#items select').count(),0);
+  await panel.fill('#driveFolder',other.id);
+  assert.ok(await panel.locator('#report').isHidden());
+  await click('#scan');
+  assert.equal(await panel.locator('#items input:checked').count(),3);
+  assert.doesNotMatch(await panel.innerText('#items'),/Thiếu bản/);
+  await panel.fill('#driveFolder',source.id);
+  await panel.click('#scan');
+  await panel.waitForSelector('output.bad');
+  assert.match(await panel.innerText('#status'),/trùng với nguồn/);
+  console.log('Drive picker, destination isolation, duplicate checks and create-only uploads passed.');
+}
+
+// Exercise Chrome's actual side panel with an in-browser directory.
+async function testLocalPicker(ctx,page) {
+  await ctx.route('https://drive.google.com/drive/folders/local_test',route=>route.fulfill({
+    contentType:'text/html',body:'<title>Local - Google Drive</title><main role="main"><div data-id="sample_id" role="row"><div data-id="sample_id" data-tooltip="Test.pdf PDF">Test.pdf</div></div></main>'
+  }));
+  await page.evaluate(async()=>{
+    const {windowId}=await chrome.tabs.getCurrent();
+    await chrome.sidePanel.open({windowId});
+    window.side=()=>chrome.extension.getViews().find(v=>v!==window && v.location.pathname==='/panel.html');
+    window.field=id=>side()?.document.getElementById(id);
+  });
+  await page.waitForFunction(()=>field('batch')?.onclick);
+  await page.evaluate(()=>{
+    field('batch').click();
+    field('folder').value='local_test';
+    // A click dispatched from another view has no user gesture. The fixture
+    // already grants Drive access, so check that grant without prompting.
+    const permissions=side().chrome.permissions;
+    permissions.request=access=>permissions.contains(access);
+    // As in testBatch, let Playwright attach the offline route before navigating.
+    const tabs=side().chrome.tabs, create=tabs.create.bind(tabs);
+    tabs.create=async options=>{
+      if (!options.url.startsWith('https:')) return create(options);
+      const tab=await create({...options,url:'about:blank'});
+      await new Promise(resolve=>setTimeout(resolve,250));
+      return tabs.update(tab.id,{url:options.url});
+    };
+  });
+  const openPicker=async id=>{
+    const [picker]=await Promise.all([
+      ctx.waitForEvent('page',{timeout:5000}),
+      page.evaluate(id=>field(id).click(),id)
+    ]);
+    await picker.waitForURL('**/picker.html#*',{timeout:5000});
+    return picker;
+  };
+  const picker=await openPicker('pick');
+  await picker.evaluate(()=>{window.showDirectoryPicker=async()=>{throw new DOMException('cancel','AbortError');};});
+  await picker.click('#choose');
+  assert.match(await picker.locator('#status').textContent(),/Chưa chọn/);
+  await picker.evaluate(()=>{window.showDirectoryPicker=async()=>({requestPermission:async()=>'denied'});});
+  await picker.click('#choose');
+  assert.match(await picker.locator('#status').textContent(),/Chưa có quyền đọc và ghi/);
+  await picker.close();
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  const retry=await openPicker('scan');
+  await retry.evaluate(()=>{
+    window.showDirectoryPicker=async({mode})=>{
+      if(mode!=='readwrite') throw Error('Expected write access');
+      return (await navigator.storage.getDirectory()).getDirectoryHandle('Selected',{create:true});
+    };
+  });
+  await Promise.all([retry.waitForEvent('close',{timeout:5000}),retry.click('#choose')]);
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  assert.match(await page.evaluate(()=>field('pick').textContent),/Selected/);
+  assert.match(await page.evaluate(()=>field('status').textContent),/Đã quét 1 tệp/);
+  const change=await openPicker('pick');
+  await Promise.all([change.waitForEvent('close',{timeout:5000}),change.click('#cancel')]);
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  assert.match(await page.evaluate(()=>field('pick').textContent),/Selected/);
+  assert.equal(await page.evaluate(()=>field('report').hidden),false);
+  await page.evaluate(()=>side().location.reload());
+  await page.waitForFunction(()=>field('batch')?.onclick && field('many').hidden);
+  await page.evaluate(()=>{
+    field('folder').value='local_test';
+    field('folder').dispatchEvent(new Event('input'));
+  });
+  await page.waitForFunction(()=>field('pick').textContent.includes('Selected'));
+  await page.evaluate(()=>{
+    field('folder').value='other_source';
+    field('folder').dispatchEvent(new Event('input'));
+  });
+  assert.doesNotMatch(await page.evaluate(()=>field('pick').textContent),/Selected/);
+  console.log('Side panel picker, cancellation, scan and folder restore passed.');
+}
 
 // Model a folder that has no Download buttons. The only input is rendered page images.
 async function testBatch(ctx,panel) {

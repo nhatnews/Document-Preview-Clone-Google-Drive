@@ -51,6 +51,7 @@ test('tab limit, ordered checkpoint writes and stop before the next job',async()
 test('folder links and safe file names',()=>{
   assert.equal(folderId('https://drive.google.com/drive/u/0/folders/abcDEfgH-1234?usp=sharing'),'abcDEfgH-1234');
   assert.throws(()=>folderId('https://example.com/drive/folders/abcdefgh'));
+  assert.throws(()=>folderId('https://drive.google.com/drive/folders/abcdefgh/other'));
   assert.equal(baseName('Bài 1 / 2.pdf'),'Bài 1 _ 2');
   assert.equal(baseName('..'),'Tai-lieu');
   assert.throws(()=>validateSize(9000,9000));
@@ -116,4 +117,101 @@ test('upload session stays on Google APIs and update uses the selected destinati
   assert.match(calls[0].path,/files\/dest\?/);
   assert.equal(calls[1].init.method,'PUT');
   assert.equal(calls[1].init.body,blob);
+});
+
+const folder = (id,name) => ({id,name,mimeType:dir,capabilities:{canAddChildren:true,canListChildren:true}});
+function sampleDrive() {
+  const drive=new Drive();
+  const root=folder('my_drive','Drive của tôi');
+  const dest=folder('dest_001','Bản sao');
+  const tree=new Map([[root.id,[dest]],[dest.id,[]]]);
+  const calls=[];
+  drive.info=async id=>id==='root'||id===root.id ? root : dest;
+  drive.children=async id=>{
+    calls.push(['list',id]);
+    return tree.get(id);
+  };
+  drive.createFolder=async (parent,name)=>{
+    calls.push(['mkdir',parent,name]);
+    const child=folder('folder_'+tree.size,name);
+    tree.get(parent).push(child);
+    tree.set(child.id,[]);
+    return child;
+  };
+  drive.upload=async (parent,name,file,id)=>{
+    assert.equal(id,null,'batch uploads must only create files');
+    calls.push(['upload',parent,name]);
+    const output={id:'result',name,version:'1'};
+    tree.get(parent).push(output);
+    return output;
+  };
+  return {drive,root,dest,tree,calls};
+}
+test('Drive compares actual destination names, independent of sync history, and rechecks before upload',async()=>{
+  const {drive,dest,tree,calls}=sampleDrive();
+  tree.get(dest.id).push({name:doc.name.toUpperCase().normalize('NFD')});
+  const target=await drive.destination(dest.id);
+  const late={...doc,path:['Khóa học','Bài 2']};
+  assert.equal((await target.resolve(doc)).exists,true);
+  assert.equal((await target.resolve(late)).exists,false);
+  assert.deepEqual(calls,[['list',dest.id]]);
+  tree.get(dest.id).push({name:'Bài 2.pdf'});
+  assert.equal(await target.save(late,{}),null);
+  assert.equal(await target.save(doc,{}),null);
+  assert.deepEqual(calls.map(call=>call[0]),['list','list','list']);
+});
+test('Drive keeps relative folders, creates missing ones only at write time and reuses existing ones',async()=>{
+  const {drive,dest,tree,calls}=sampleDrive();
+  const chapter=folder('chapter','Phần 1');
+  tree.get(dest.id).push(chapter,doc);
+  tree.set(chapter.id,[]);
+  const target=await drive.destination(dest.id);
+  const nested={...doc,path:['Khóa học','Phần 1','Đề thi','Bài 1']};
+  assert.equal((await target.resolve(nested)).exists,false);
+  assert.deepEqual(calls,[['list',dest.id],['list',chapter.id]]);
+  assert.deepEqual(await target.save(nested,{}),{id:'result',stamp:'1'});
+  assert.equal(await target.save(nested,{}),null);
+  assert.deepEqual(calls.filter(c=>c[0]!=='list'),[
+    ['mkdir',chapter.id,'Đề thi'],['upload',tree.get(chapter.id)[0].id,doc.name]
+  ]);
+});
+test('default destination still uses My Drive / Nét PDF / source',async()=>{
+  const {drive,root,tree,calls}=sampleDrive();
+  const target=await drive.destination();
+  await target.save(doc,{});
+  assert.deepEqual(calls.filter(c=>c[0]==='mkdir').map(c=>c[2]),['Nét PDF','Khóa học']);
+  const outputRoot=tree.get(root.id).find(f=>f.name==='Nét PDF');
+  assert.equal(tree.get(tree.get(outputRoot.id)[0].id)[0].name,doc.name);
+  assert.equal((await (await drive.destination()).resolve(doc)).exists,true);
+});
+test('invalid, overlapping or ambiguous folders never trigger a write',async()=>{
+  const {drive,dest,tree,calls}=sampleDrive();
+  dest.capabilities.canAddChildren=false;
+  await assert.rejects(drive.destination(dest.id),/Cần quyền/);
+  dest.capabilities.canAddChildren=true;
+  dest.trashed=true;
+  await assert.rejects(drive.destination(dest.id),/không hợp lệ/);
+  dest.trashed=false;
+  const target=await drive.destination(dest.id);
+  assert.throws(()=>target.checkSource(dest.id),/nằm ngoài/);
+  target.checkSource('source');
+  tree.get(dest.id).push(folder('source','Nguồn'));
+  const nested={...doc,path:['Khóa học','Nguồn','Bài 1']};
+  await assert.rejects(target.save(nested,{}),/đi vào thư mục nguồn/);
+  tree.get(dest.id).push(folder('other','Nguồn'));
+  await assert.rejects(target.save(nested,{}),/tên trùng/);
+  assert.ok(calls.every(call=>call[0]==='list'));
+});
+test('Drive refuses partial OAuth consent before listing or writing', async t=>{
+  const drive=new Drive();
+  const old=globalThis.chrome;
+  t.after(()=>{globalThis.chrome=old;});
+  const removed=[];
+  globalThis.chrome={identity:{
+    getAuthToken:async({scopes})=>({token:'fake',grantedScopes:scopes.slice(0,1)}),
+    removeCachedAuthToken:async({token})=>removed.push(token)
+  }};
+  drive.json=async()=>assert.fail('unexpected API call');
+  await assert.rejects(drive.connect('both'),/Chưa cấp đủ quyền/);
+  assert.deepEqual(removed,['fake']);
 });

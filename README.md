@@ -1,6 +1,6 @@
 # Nét PDF
 
-A Chrome extension that opens Google Drive previews in parallel, zooms and scrolls through each document, and saves one high-resolution PDF per file. Scan again to find new and updated files.
+A Chrome extension that opens Google Drive previews in parallel, zooms and scrolls through each document, and saves one high-resolution PDF per file. Save locally or choose a Drive folder and upload only missing PDFs.
 
 Giao diện tiếng Việt. Mỗi tài liệu được lưu thành một PDF riêng. Bạn có thể mở PDF bằng trình đọc thông thường hoặc nhập vào ứng dụng ghi chú trên iPad.
 
@@ -17,9 +17,9 @@ Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần 
 
 1. Mở thư mục nguồn trong Drive ở **dạng danh sách**, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết.
 2. Chọn **3 tab**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số tab trước khi giảm độ phân giải.
-3. Bấm **Chọn thư mục lưu trên máy** rồi **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để extension đọc danh sách và điều khiển các tab nó mở.
+3. Bấm **Chọn thư mục lưu trên máy**. Trong tab Nét PDF vừa mở, bấm **Chọn thư mục** và cho phép đọc, ghi tệp. Tab tự đóng khi bảng bên nhận được thư mục. Kiểm tra tên ở dòng **Lưu tại** rồi bấm **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để đọc danh sách và điều khiển các tab tiện ích mở.
 4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Giữ bảng bên mở và để các tab làm việc tự cuộn, tự zoom và tự đóng.
-5. Lần cập nhật sau, chọn lại cùng thư mục đích và quét. Dùng **Chọn thay đổi** để quay về các mục được đề xuất. Mục bị lỗi vẫn được chọn để thử lại. Bấm **Dừng** để ngừng các tab đang chạy và giữ những tệp đã ghi xong.
+5. Lần sau, kiểm tra thư mục đích rồi quét lại. Nét PDF có thể nhớ thư mục vừa chọn cho cùng nguồn nếu Chrome vẫn cho phép truy cập. Nếu chưa có nơi lưu, **Quét và so sánh** sẽ mở tab chọn thư mục rồi tiếp tục quét. Dùng **Chọn thay đổi** để quay về các mục được đề xuất. Mục bị lỗi vẫn được chọn để thử lại. Bấm **Dừng** để ngừng các tab đang chạy và giữ những tệp đã ghi xong.
 
 ### Tốc độ và độ nét
 
@@ -43,16 +43,31 @@ Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần 
 
 <a id="drive"></a>
 
-## Tùy chọn OAuth để lưu lên Drive và so sánh phiên bản
+## Lưu trực tiếp vào Google Drive
 
-Phần này dành cho người dùng tự cấu hình ứng dụng Google Cloud. Cần Node.js 20 trở lên để tạo bản cài, không cần máy chủ. Giữ thư mục `build/drive` ở cùng một đường dẫn để ID bản cài không đổi.
+### Thiết lập Google OAuth lần đầu
 
-1. Tại thư mục gốc của dự án, chạy `node tools/configure.mjs`. Nạp thư mục `build/drive` trong Chrome như trên và sao chép **ID extension** của bản này.
-2. Trong [Google Cloud Console](https://console.cloud.google.com/), bật **Google Drive API**. Thiết lập màn hình đồng ý OAuth và thêm tài khoản thử nghiệm nếu ứng dụng ở chế độ Testing.
-3. Tạo [OAuth client cho Chrome Extension](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth) theo đúng ID vừa sao chép. Chỉ cần **Client ID**. Không nhập Client Secret, mật khẩu hoặc token vào dự án.
-4. Chạy `node tools/configure.mjs CLIENT_ID`, thay `CLIENT_ID` bằng chuỗi kết thúc bằng `.apps.googleusercontent.com`. Tại `chrome://extensions` bấm **Reload** cho bản `build/drive`. Có thể tắt bản mặc định để tránh nhầm biểu tượng.
-5. Đăng nhập Chrome bằng tài khoản có quyền đọc nguồn. Trong mục **Thư mục**, dán liên kết thư mục, chọn nơi lưu rồi bấm **Quét và so sánh**. Khi lưu trên máy, chọn cùng thư mục đích trong những lần quét sau.
-6. Chọn **Mở từng bản xem trước** để dùng tự động zoom và cuộn, hoặc **Tải bản gốc qua Drive API** cho các tệp được phép tải. Thư mục con được tạo khi có tệp cần lưu. Với đích đám mây, bản sao nằm dưới **Drive của tôi / Nét PDF**.
+Cần Node.js 20 trở lên để tạo bản cài trên máy. Chrome xử lý đăng nhập Google, không cần máy chủ.
+
+1. Mở Terminal tại thư mục gốc dự án, chạy `node tools/configure.mjs`. Vào `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** và nạp **`build/drive`**. Sao chép ID của **Nét PDF • Google Drive**. Bản này cũng hiện ID tại **Thư mục → Nơi lưu bản sao → Google Drive** khi chưa có OAuth.
+2. Chọn hoặc tạo dự án trên [Google Cloud](https://console.cloud.google.com/) rồi [bật Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
+3. Vào [Google Auth Platform](https://console.cloud.google.com/auth/overview) để [thiết lập màn hình đồng ý](https://developers.google.com/workspace/guides/configure-oauth-consent). Với Gmail cá nhân, chọn **External** rồi thêm Gmail của mình tại **Audience → Test users** trong chế độ **Testing**. Tại **Data Access**, thêm hai phạm vi `drive.readonly` và `drive.file` được giải thích ở phần quyền bên dưới.
+4. Tại [Clients](https://console.cloud.google.com/auth/clients), chọn **Create client → Chrome Extension**. Dán ID ở bước 1 vào **Item ID**, tạo client rồi sao chép **Client ID** kết thúc bằng `.apps.googleusercontent.com`. Xem [hướng dẫn của Chrome](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth). Không nhập Client Secret, mật khẩu hoặc token vào dự án.
+5. Chạy `node tools/configure.mjs CLIENT_ID`, thay `CLIENT_ID` bằng giá trị Google vừa cấp. Tại `chrome://extensions` bấm **Reload** cho bản **Nét PDF • Google Drive**. Đăng nhập Chrome bằng tài khoản có quyền đọc nguồn và thêm tệp vào đích.
+
+Khi cập nhật mã nguồn ở cùng vị trí, chạy lại `node tools/configure.mjs` rồi bấm **Reload**. Lệnh giữ Client ID đã cấu hình trong `build/drive`. Giữ nguyên đường dẫn thư mục này để ID extension ổn định.
+
+### Chọn thư mục đích và chỉ tải tệp còn thiếu
+
+1. Mở tab **Thư mục** và nhập thư mục nguồn. Chọn **Mở từng bản xem trước** để tự zoom và cuộn hoặc **Tải bản gốc qua Drive API** cho các tệp được phép tải.
+2. Tại **Nơi lưu bản sao**, chọn **Google Drive**. Bấm **Duyệt Drive**, mở thư mục muốn lưu rồi bấm **Chọn thư mục này**. Bạn cũng có thể dán liên kết hoặc ID thư mục đích. Chọn nơi lưu bên ngoài thư mục nguồn.
+3. Bấm **Quét và so sánh**. Kiểm tra tên thư mục và tài khoản đích, bỏ chọn những tệp chưa muốn lưu rồi bấm **Tải lên Drive**. Chỉ khi bạn bấm tải lên, tiện ích mới tạo các thư mục con còn thiếu và ghi PDF.
+
+Ví dụ với nguồn `Khóa học/Chương 1/Bài 1.pdf`, khi chọn đích `Ôn thi`, tệp sẽ nằm tại `Ôn thi/Chương 1/Bài 1.pdf`. Để trống ô đích sẽ dùng `Drive của tôi/Nét PDF/Khóa học/Chương 1/Bài 1.pdf`.
+
+**Quy tắc bỏ qua** áp dụng cho tab **Thư mục** khi lưu vào Google Drive. Nét PDF kiểm tra tên PDF đầu ra trong đúng thư mục con, không phân biệt hoa thường hay cách mã hóa dấu tiếng Việt. Tệp có sẵn được bỏ qua dù do ứng dụng khác tạo, nguồn đã sửa hoặc bạn bấm **Chọn tất cả**. Tiện ích kiểm tra lại ngay trước khi tải, không ghi đè và không tạo bản đánh số. Hai tệp cùng tên ở hai thư mục con khác nhau vẫn được lưu riêng. Đổi tên tệp hoặc chuyển sang thư mục khác có thể khiến tệp được xem là mới.
+
+### Khi lưu vào thư mục trên máy
 
 | Khi quét lại | Cách xử lý |
 | --- | --- |
@@ -87,6 +102,6 @@ python -m pip install pypdf Pillow
 python tests/verify.py
 ```
 
-Kiểm thử trình duyệt dùng hồ sơ tạm, dữ liệu tự tạo, mô phỏng nhiều tab Drive cuộn tải ảnh, kiểm tra đồng bộ với hệ thống tệp riêng của trình duyệt. Để so trực tiếp với một PDF ảnh RGB nén Flate, chuẩn bị thư mục gồm `1.png`, `2.png`… trích nguyên vẹn theo thứ tự trang, chạy `node tests/browser.cjs THU_MUC_ANH` rồi `python tests/verify.py FILE_GOC.pdf`.
+Kiểm thử trình duyệt dùng hồ sơ tạm và dữ liệu tự tạo. Bộ thử mô phỏng nhiều tab Drive cuộn tải ảnh, chọn thư mục trên máy, duyệt Drive và tải lên qua API giả lập, kể cả khi tệp trùng xuất hiện sau lần quét. Để so trực tiếp với một PDF ảnh RGB nén Flate, chuẩn bị thư mục gồm `1.png`, `2.png`… trích nguyên vẹn theo thứ tự trang, chạy `node tests/browser.cjs THU_MUC_ANH` rồi `python tests/verify.py FILE_GOC.pdf`.
 
 Xem [thiết kế và giới hạn](docs/THIET-KE.md). Lấy cảm hứng từ [Document Preview Exporter](https://chromewebstore.google.com/detail/document-preview-exporter/npapjbliocdhineglcjkmmmaddpgeono).

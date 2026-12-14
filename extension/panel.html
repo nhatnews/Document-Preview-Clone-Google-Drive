@@ -56,7 +56,7 @@
   </section>
   <section id="many" hidden>
     <div class="heading"><h1>Xuất cả thư mục</h1><button class="quiet" id="current">Dùng tab này</button></div>
-    <div id="sync">
+    <fieldset id="sync">
       <label for="folder">Thư mục nguồn trên Drive</label>
       <input id="folder" placeholder="https://drive.google.com/drive/folders/…" autocomplete="off">
       <div id="methods" hidden>
@@ -75,14 +75,37 @@
         <label class="check"><input type="checkbox" id="strict" checked>Chỉ lưu khi mọi trang đủ nét</label>
         <p id="setup">Tự mở bản xem trước, tăng zoom và cuộn từng trang. Mỗi tài liệu thành một PDF. Giữ bảng này mở khi chạy.</p>
       </div>
-      <div id="targetBox" hidden>
-        <label for="target">Nơi lưu bản sao</label>
-        <select id="target"><option value="local">Thư mục trên máy</option><option value="cloud">Drive của tôi / Nét PDF</option></select>
+      <label for="target">Nơi lưu bản sao</label>
+      <select id="target"><option value="local">Thư mục trên máy</option><option value="cloud">Google Drive</option></select>
+      <div id="driveSetup" hidden>
+        <b>Kết nối Google Drive</b>
+        <p>Cần thiết lập OAuth một lần để chọn thư mục đích và kiểm tra tệp trùng. Bạn chỉ cần Client ID cho Chrome Extension.</p>
+        <p id="installId" hidden></p>
+        <a href="https://github.com/nhatnews/document-preview-clone-google-drive#drive" target="_blank" rel="noopener noreferrer">Xem hướng dẫn thiết lập OAuth ↗</a>
+      </div>
+      <div id="driveTarget" hidden>
+        <div class="heading">
+          <label for="driveFolder">Thư mục đích trên Drive</label>
+          <button class="quiet" id="browse">Duyệt Drive</button>
+        </div>
+        <input id="driveFolder" placeholder="Dán liên kết hoặc ID thư mục" autocomplete="off" aria-describedby="driveHint">
+        <div id="picker" hidden>
+          <div class="heading">
+            <button class="quiet" id="up" aria-label="Lên một cấp">←</button>
+            <strong id="breadcrumb"></strong>
+            <button class="quiet" id="cancelPicker">Hủy</button>
+          </div>
+          <div id="folderList"></div>
+          <button id="chooseFolder" class="secondary">Chọn thư mục này</button>
+        </div>
+        <p id="driveHint"></p>
+        <p>Giữ cấu trúc thư mục con. Bỏ qua PDF trùng tên trong cùng thư mục, kể cả khi nội dung đã đổi.</p>
       </div>
       <button id="pick" class="secondary">Chọn thư mục lưu trên máy</button>
       <button id="scan" class="primary">Quét và so sánh</button>
       <div id="report" hidden>
         <p id="rootName"></p>
+        <p id="targetName" hidden></p>
         <div class="heading"><b id="summary"></b><button class="quiet" id="all">Chọn thay đổi</button></div>
         <div class="actions">
           <button class="quiet" id="selectAll">Chọn tất cả</button>
@@ -91,7 +114,7 @@
         <button class="primary" id="copy">Lưu mục đã chọn</button>
         <div id="items"></div>
       </div>
-    </div>
+    </fieldset>
   </section>
   <div id="feedback">
   <div id="activity" hidden><progress max="1" value="0"></progress><button class="quiet" id="stop">Dừng</button></div>

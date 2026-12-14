@@ -22,7 +22,13 @@
 1. Lần quét hoàn chỉnh gần nhất lưu đường dẫn và thông tin phiên bản để so sánh, kể cả với tài liệu chỉ xem. Nếu một lần quét lỗi giữa chừng, danh sách lần trước vẫn được giữ.
 2. Lần ghi thành công gần nhất của mỗi tệp lưu thông tin nguồn và đích. Mục tải lỗi vẫn được đề xuất khi quét lại. Chế độ tải bản gốc vô hiệu hóa tệp không được phép tải. Thư mục con được tạo khi lưu tài liệu đầu tiên ở nhánh tương ứng. Các thư mục đích do ứng dụng tạo trên Drive có dấu nhận diện để không quét ngược vào bản sao.
 
-Bản cục bộ được kiểm tra theo dung lượng và thời điểm sửa, bản Drive theo phiên bản tệp đích. Khi có OAuth, so sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
+Với đích trên máy, `local.mjs` mở `picker.html` trong tab riêng để Chrome có thể hiện yêu cầu cấp quyền. Tab chuyển tham chiếu thư mục qua `BroadcastChannel` riêng cho lần chọn đó. Khi bản ghi nhớ khớp nguồn, kiểm tra lại quyền trước khi dùng. So sánh tệp cục bộ theo dung lượng và thời điểm sửa. Khi có OAuth, so sánh nội dung nguồn bằng MD5 khi Drive cung cấp, nếu không thì dùng phiên bản và thời điểm sửa làm tín hiệu cần kiểm tra. Phát hiện thay đổi trong bản riêng của ứng dụng ghi chú nằm ngoài phạm vi đồng bộ.
+
+## Tải thư mục lên Drive
+
+- `drive-picker.mjs` duyệt các thư mục trong Drive của tôi qua API. Người dùng cũng có thể nhập liên kết hoặc ID. `Drive.destination` kiểm tra loại thư mục, trạng thái thùng rác và quyền liệt kê, thêm tệp. Khi chọn đích cụ thể, khóa lịch sử có thêm ID đích và đường dẫn tương đối bắt đầu từ bên trong thư mục nguồn. Đích mặc định giữ đường dẫn `Nét PDF/<tên nguồn>`.
+- `DriveDestination` đọc danh sách có phân trang của từng thư mục cần so sánh. Kết quả được dùng lại trong một lần quét. Kiểm tra trùng theo tên PDF chuẩn hóa Unicode NFC và chữ thường trong cùng thư mục, bao gồm cả tệp có sẵn bên ngoài lịch sử. Khi có nhiều thư mục con cùng tên hoặc Drive báo danh sách thiếu, thao tác dừng để tránh ghi nhầm.
+- Khi ghi, Web Locks tuần tự hóa việc kiểm tra và tải lên giữa các bảng của cùng bản cài cho một tài khoản. Mỗi lần ghi đều đọc lại đường dẫn và danh sách đích. Nếu tên đã có thì bỏ qua, không gửi yêu cầu tải lên. Chế độ thư mục trên Drive chỉ tạo mới. Một ứng dụng khác hoặc máy khác vẫn có thể tạo tệp trùng giữa hai yêu cầu kiểm tra và ghi.
 
 ## Giới hạn cần kiểm thử khi phát hành
 

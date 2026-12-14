@@ -4,7 +4,8 @@ import { collectPages, zoomPreview } from './export.mjs';
 import { Drive, installSync } from './sync.mjs';
 
 const $ = id => document.getElementById(id);
-const configured = Boolean(chrome.runtime.getManifest().oauth2?.client_id);
+const manifest = chrome.runtime.getManifest();
+const configured = Boolean(manifest.oauth2?.client_id);
 const drive = configured ? new Drive() : null;
 let source = null, job, generation = 0;
 const count = n => n.toLocaleString('vi-VN');
@@ -31,7 +32,9 @@ function refresh() {
 async function run(task) {
   if (job) return;
   job = new AbortController();
-  const controls = [...document.querySelectorAll('input,select,button:not(#stop)')].filter(el => !el.disabled);
+  // Disable the batch fieldset as a unit so per-file decisions survive a job.
+  const controls = [...document.querySelectorAll('fieldset,input,select,button:not(#stop)')]
+    .filter(el => !el.disabled && !el.parentElement.closest('fieldset'));
   controls.forEach(el => el.disabled = true);
   $('activity').hidden = false;
   progress('Đang chuẩn bị…', 0);
@@ -174,5 +177,9 @@ for (const id of ['single','batch']) $(id).onclick = () => {
 };
 $('savebox').hidden = !configured;
 if (configured) $('mode').textContent = 'Máy và Drive';
+else if (manifest.name==='Nét PDF • Google Drive') {
+  $('installId').hidden=false;
+  $('installId').textContent='Item ID của bản Drive trên máy này\n'+chrome.runtime.id;
+}
 installSync({$,drive,progress,say,run});
 measure();
