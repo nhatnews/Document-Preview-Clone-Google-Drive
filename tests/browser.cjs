@@ -187,6 +187,7 @@ async function files(page) {
     });
     await testLocalPicker(ctx,panel);
     await testBatch(ctx,panel);
+    await testFolderList(ctx,panel);
   });
 })().catch(e=>{console.error(e);process.exitCode=1});
 
@@ -325,7 +326,13 @@ async function testLocalPicker(ctx,page) {
     const permissions=side().chrome.permissions;
     permissions.request=access=>permissions.contains(access);
     // As in testBatch, let Playwright attach the offline route before navigating.
-    const tabs=side().chrome.tabs, create=tabs.create.bind(tabs);
+    const tabs=side().chrome.tabs, create=tabs.create.bind(tabs), get=tabs.get.bind(tabs);
+    // Chrome can omit the URL of the helper tab from the side panel's view.
+    tabs.get=async id=>{
+      const tab=await get(id);
+      if (tab.url?.startsWith(chrome.runtime.getURL('picker.html'))) return {id};
+      return tab;
+    };
     tabs.create=async options=>{
       if (!options.url.startsWith('https:')) return create(options);
       const tab=await create({...options,url:'about:blank'});
@@ -350,6 +357,31 @@ async function testLocalPicker(ctx,page) {
   assert.match(await picker.locator('#status').textContent(),/Chưa có quyền đọc và ghi/);
   await picker.close();
   await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  const stopped=await openPicker('pick');
+  await Promise.all([stopped.waitForEvent('close',{timeout:5000}),page.evaluate(()=>field('stop').click())]);
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  const navigated=await openPicker('pick');
+  await navigated.goto('about:blank');
+  await page.waitForFunction(()=>field('scan').matches(':enabled'),null,{timeout:5000});
+  assert.equal(navigated.isClosed(),false,'leave a navigated tab alone');
+  await navigated.close();
+  const direct=await openPicker('pick');
+  await direct.evaluate(()=>{
+    window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('Direct',{create:true});
+  });
+  await Promise.all([direct.waitForEvent('close',{timeout:5000}),direct.click('#choose')]);
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  assert.match(await page.evaluate(()=>field('pick').textContent),/Direct/);
+  await page.evaluate(()=>{
+    const proto=side().FileSystemDirectoryHandle.prototype;
+    const query=proto.queryPermission;
+    proto.queryPermission=function(options) {
+      return this.name==='Direct' ? Promise.resolve('denied') : query.call(this,options);
+    };
+    field('scan').click();
+  });
+  await page.waitForFunction(()=>field('scan').matches(':enabled'));
+  assert.match(await page.evaluate(()=>field('status').textContent),/không còn quyền/);
   const retry=await openPicker('scan');
   await retry.evaluate(()=>{
     window.showDirectoryPicker=async({mode})=>{
@@ -394,12 +426,39 @@ async function testBatch(ctx,panel) {
     <div data-column-field="3">41 KB</div></div>`;
   const root=()=>list('folder_02','Chapter 1',true)+list('file00001',names[0],false,rev)+
     (remove?'':list('file00002',names[1]));
-  const seen=[];
+  const seen=[], switches=[];
+  let grid=true;
+  ctx.on('console',message=>{
+    if (message.text().startsWith('switch-list:')) switches.push(message.text().slice(12));
+  });
   await ctx.route('https://drive.google.com/drive/folders/**',route=>{
     const top=route.request().url().endsWith('folder_01');
     const title=top?'Course':'Chapter 1';
+    const rows=top?root():list('file00003',names[2]);
+    const tooltip=top?'Bố cục dạng danh sách (Alt+V sau đó là L)':'List layout (Alt+V then L)';
+    const tile='<div role="gridcell" data-selectable data-id="stale_001">Stale.pdf<button aria-label="List view"></button></div>';
     return route.fulfill({contentType:'text/html; charset=utf-8',body:`<title>${title} - Google Drive</title>
-    <main role="main"><div role="grid">${top?root():list('file00003',names[2])}</div></main>`});
+    <div role="radiogroup">
+      <button id="list" role="radio" aria-label="${top?'Tạo danh sách':'List'}" data-tooltip="${tooltip}" aria-checked="${!grid}">List</button>
+      <button role="radio" aria-label="Grid" aria-checked="${grid}">Grid</button>
+    </div>
+    <main role="main"><div role="grid" id="files">${grid?tile:rows}</div></main>
+    <template>${rows}</template>
+    <script>
+      const list=document.querySelector('#list');
+      if (${grid && top}) {
+        list.hidden=true;
+        setTimeout(()=>list.hidden=false,500);
+      }
+      let ready=${top || !grid};
+      list.onclick=()=>{
+        if (!ready) { ready=true; return; }
+        console.log('switch-list:${title}');
+        list.setAttribute('aria-checked','true');
+        // The old grid remains visible for a while after the button changes.
+        setTimeout(()=>document.querySelector('#files').replaceChildren(document.querySelector('template').content),750);
+      };
+    </script>`});
   });
   await ctx.route('https://drive.google.com/file/d/**',route=>{
     const index=Number(route.request().url().split('/').at(-2).slice(-1));
@@ -441,6 +500,9 @@ async function testBatch(ctx,panel) {
   };
   await click('#scan');
   assert.equal(await panel.locator('#items input:checked').count(),3);
+  assert.deepEqual(switches,['Course','Chapter 1']);
+  assert.doesNotMatch(await panel.innerText('#items'),/Stale/);
+  grid=false;
   await click('#copy');
   assert.equal(peak,3);
   assert.equal(ctx.pages().length,before);
@@ -449,6 +511,7 @@ async function testBatch(ctx,panel) {
   assert.equal(await panel.locator('#items input:checked').count(),0);
   rev=2;remove=true;
   await click('#scan');
+  assert.deepEqual(switches,['Course','Chapter 1'],'do not click when already in list view');
   assert.equal(await panel.locator('#items input:checked').count(),1);
   assert.match(await panel.locator('#items').innerText(),/Giữ bản đã lưu/);
   await click('#copy');
@@ -471,4 +534,46 @@ async function testBatch(ctx,panel) {
   });
   assert.deepEqual(saved,['Course/Chapter 1/Third.pdf','Course/First (2).pdf','Course/First.pdf','Course/Second.pdf']);
   console.log('Parallel preview, lazy scroll, nested paths, incremental rescan and old versions OK');
+}
+
+async function testFolderList(ctx,panel) {
+  // Drive can show an intro dialog over a rendered table. The table recycles
+  // its rows while scrolling and retains a hidden copy and loading indicator.
+  await ctx.route('https://drive.google.com/drive/folders/scroll_test',route=>route.fulfill({
+    contentType:'text/html; charset=utf-8',body:`<title>Sample - Google Drive</title>
+    <div aria-hidden="true"><main role="main">
+      <div hidden aria-busy="true"><div role="row" data-id="hidden_001">Hidden.pdf</div></div>
+      <div role="grid" id="scroll" style="height:160px; overflow:auto">
+        <div style="position:relative;height:640px"><div id="visible" style="position:absolute"></div></div>
+      </div>
+    </main></div><div role="dialog">Giới thiệu về Google Drive</div>
+    <script>
+      const scroller=document.querySelector('#scroll');
+      const rows=document.querySelector('#visible');
+      function paint(){
+        const first=Math.floor(scroller.scrollTop/40);
+        rows.style.top=(first*40)+'px';
+        rows.innerHTML=Array.from({length:4},(_,i)=>{
+          const n=first+i;
+          return '<div data-selectable data-id="test_doc_'+n+'" role="row" style="height:40px">'+
+            '<div data-column-field="6"><span dir="auto">Page '+n+'.pdf</span></div>'+
+            '<div data-column-field="5">2026-05-12</div></div>';
+        }).join('');
+      }
+      scroller.onscroll=paint;
+      paint();
+    </script>`
+  }));
+  await ctx.route('https://drive.google.com/drive/folders/empty_test',route=>route.fulfill({
+    contentType:'text/html; charset=utf-8',body:'<title>Empty - Google Drive</title><main role="main">Thả tệp vào đây</main>'
+  }));
+  const scan=id=>panel.evaluate(async id=>{
+    const {scanFolderUI}=await import('./folders.mjs');
+    return scanFolderUI({id},AbortSignal.timeout(15000),()=>{});
+  },id);
+  const files=await scan('scroll_test');
+  assert.deepEqual(files.map(f=>f.name),Array.from({length:16},(_,i)=>'Page '+i+'.pdf'));
+  assert.ok(files.every(f=>f.modifiedTime==='2026-05-12'));
+  assert.deepEqual(await scan('empty_test'),[]);
+  console.log('Drive welcome dialog, hidden placeholders, virtual scrolling and empty folder passed.');
 }

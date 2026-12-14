@@ -258,7 +258,7 @@ export function installSync({$,drive,progress,say,run}) {
     const duplicates=rows.filter(r=>r.duplicate).length;
     say(`Đã quét ${files.length} tệp. ${rows.filter(r=>r.input.checked).length} mục được chọn.`+
       (duplicates?` Bỏ qua ${duplicates} tệp trùng trên Drive.`:'')+
-      (missing?` ${missing} tệp thiếu ngày sửa. Mở Drive dạng danh sách để so sánh chính xác hơn.`:''));
+      (missing?` ${missing} tệp thiếu ngày sửa. Hãy kiểm tra các tệp này trước khi lưu.`:''));
     $('report').scrollIntoView({block:'start'});
   });
 

@@ -15,7 +15,7 @@ Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần 
 
 ## Xuất cả thư mục từ bản xem trước
 
-1. Mở thư mục nguồn trong Drive ở **dạng danh sách**, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết.
+1. Mở thư mục nguồn trong Drive, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết. Khi quét qua giao diện Drive tiếng Việt hoặc tiếng Anh, Nét PDF tự chuyển từ lưới sang danh sách trong tab quét, kể cả với thư mục con.
 2. Chọn **3 tab**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số tab trước khi giảm độ phân giải.
 3. Bấm **Chọn thư mục lưu trên máy**. Trong tab Nét PDF vừa mở, bấm **Chọn thư mục** và cho phép đọc, ghi tệp. Tab tự đóng khi bảng bên nhận được thư mục. Kiểm tra tên ở dòng **Lưu tại** rồi bấm **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để đọc danh sách và điều khiển các tab tiện ích mở.
 4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Giữ bảng bên mở và để các tab làm việc tự cuộn, tự zoom và tự đóng.

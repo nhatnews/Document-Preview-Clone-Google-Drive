@@ -43,9 +43,14 @@ export async function pickDirectory(signal) {
     window.removeEventListener('pagehide',closePicker);
     chrome.tabs.onRemoved.removeListener(removed);
     signal.removeEventListener('abort',stop);
+    // Acknowledge receipt on this picker's private channel. The panel may
+    // not be able to see the helper URL in chrome.tabs.get().
+    closePicker();
     channel.close();
-    // Leave the tab alone if the user navigated elsewhere.
-    const current = await chrome.tabs.get(tab.id).catch(()=>null);
-    if ((current?.pendingUrl || current?.url) === url) await chrome.tabs.remove(tab.id).catch(()=>{});
+    // Stop can run before the new tab has installed its message listener.
+    if (signal.aborted) {
+      const current = await chrome.tabs.get(tab.id).catch(()=>null);
+      if ((current?.pendingUrl || current?.url) === url) await chrome.tabs.remove(tab.id).catch(()=>{});
+    }
   }
 }

@@ -3,8 +3,12 @@ import {selectDirectory} from './local.mjs';
 const channel = new BroadcastChannel(location.hash.slice(1));
 const choose = document.getElementById('choose');
 const status = document.getElementById('status');
-channel.onmessage = event => {
-  if (event.data === 'close') window.close();
+channel.onmessage = async event => {
+  if (event.data !== 'close') return;
+  try {
+    const tab = await chrome.tabs.getCurrent();
+    await chrome.tabs.remove(tab.id);
+  } catch { window.close(); }
 };
 choose.onclick = async () => {
   choose.disabled = true;
