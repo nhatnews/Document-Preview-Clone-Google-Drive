@@ -11,7 +11,8 @@
 ## Xuất thư mục bằng nhiều tab
 
 - `folders.mjs` mở mỗi thư mục Drive ở một tab tạm. Nếu Drive hiển thị lưới, tiện ích chọn nút bố cục danh sách rồi chờ các ô lưới được thay bằng dòng tệp trước khi cuộn và thu thập các mục theo ID. Bản có OAuth đọc danh sách và phiên bản qua API. Chế độ tải bản gốc vẫn kiểm tra `canDownload`.
-- Các tệp đã chọn vào hàng đợi với tối đa 1 đến 5 tab mở cùng lúc. `export.mjs` dùng chung logic zoom, đợi ảnh và đọc trang cho cả chế độ đơn và hàng loạt. Tab do extension mở được đóng khi hoàn tất, lỗi hoặc dừng nếu vẫn ở đường dẫn công việc.
+- `drive-window.mjs` mở mỗi tab xử lý trong một cửa sổ riêng, ban đầu giữ tiêu điểm ở cửa sổ gốc. Khi danh sách hoặc ảnh tải chậm, Web Locks cho phép từng cửa sổ lên trước để thử lại. Tiện ích chỉ trả tiêu điểm về cửa sổ trước đó nếu người dùng chưa chuyển sang cửa sổ khác. Khi hoàn tất, lỗi hoặc dừng, tiện ích chỉ đóng tab do nó mở nếu đường dẫn vẫn khớp.
+- Có thể chạy từ 1 đến 5 cửa sổ cùng lúc. `export.mjs` dùng chung logic zoom, đợi ảnh và đọc trang cho cả chế độ đơn và hàng loạt. Khi thử lại, trình đọc giữ nguyên số trang đã đọc, vị trí trang tiếp theo và ngưỡng chất lượng.
 - Mỗi tab giữ thứ tự trang riêng, chờ ảnh đạt mục tiêu khi bật kiểm tra độ nét và đợi ghi trước khi nhận tệp kế tiếp. Tối đa hai tác vụ nén cùng lúc. Ghi tệp và lưu lịch sử lần lượt để tránh tạo trùng thư mục hoặc xung đột khi hai tab hoàn thành cùng lúc.
 - Chế độ không OAuth dựa vào ngày sửa và kích thước đã làm tròn trên giao diện. Không thể phát hiện chắc chắn thay đổi nếu hai thông tin này vẫn giống nhau.
 

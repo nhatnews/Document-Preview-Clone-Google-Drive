@@ -2,6 +2,7 @@ import { folderId, classifyPreview, childPaths, sortByPath } from './drive.mjs';
 import { baseName } from './format.mjs';
 import { callPreview } from './preview.mjs';
 import { collectPages, delay, zoomPreview } from './export.mjs';
+import { withDriveWindow } from './drive-window.mjs';
 
 const origin='https://drive.google.com';
 export const access = {origins:[origin+'/*']};
@@ -20,40 +21,6 @@ export function driveURL({id,account,resourceKey}, folder=false) {
   if (account) url.searchParams.set('authuser',account);
   if (resourceKey) url.searchParams.set('resourcekey',resourceKey);
   return url.href;
-}
-
-// A task owns exactly the tab it created. Leave a tab alone if the user navigates elsewhere.
-async function withTab(url,signal,task) {
-  signal.throwIfAborted();
-  const tab=await chrome.tabs.create({url,active:false});
-  const belongs=info=>{
-    const address=info.pendingUrl || info.url;
-    if (!address) return false;
-    const target=new URL(url);
-    const location=new URL(address);
-    const path=p=>p.replace(/\/u\/\d+\//,'/').replace(/\/$/,'');
-    return location.origin===origin && path(location.pathname)===path(target.pathname);
-  };
-  const close=async()=>{
-    try {
-      if (belongs(await chrome.tabs.get(tab.id))) await chrome.tabs.remove(tab.id);
-    } catch { /* Already closed. */ }
-  };
-  signal.addEventListener('abort',close,{once:true});
-  try {
-    const deadline=Date.now()+45000;
-    while (Date.now()<deadline) {
-      signal.throwIfAborted();
-      const info=await chrome.tabs.get(tab.id);
-      if (!belongs(info) && info.status==='complete') throw new Error('Drive đã chuyển sang trang khác. Kiểm tra tài khoản và quyền xem.');
-      if (info.status==='complete' && belongs(info) && !info.pendingUrl) return await task(tab.id);
-      await delay(230,signal);
-    }
-    throw new Error('Drive tải quá lâu. Hãy thử lại.');
-  } finally {
-    signal.removeEventListener('abort',close);
-    await close();
-  }
 }
 
 // Executed in the temporary Drive tab. Both layouts use role="grid".
@@ -81,7 +48,7 @@ function folderViewport(expectedId,{first,requestedList,retryList,pendingTail}) 
         return /^(?:switch to )?list (view|layout)$|^(?:chuyển sang )?(?:bố cục|chế độ xem|xem) (?:dạng )?danh sách$/.test(label) ||
           (el.matches('[role=radio], [aria-pressed]') && /^(list|danh sách|tạo danh sách)$/.test(label));
       });
-      return matches && visible(el);
+      return matches && visible(el) && !el.matches(':disabled, [aria-disabled=true]');
     });
     const selected=list?.getAttribute('aria-checked') ?? list?.getAttribute('aria-pressed');
     const hasRows=entries.some(el=>el.matches('[role=row]') || el.querySelector('[data-column-field]'));
@@ -89,7 +56,7 @@ function folderViewport(expectedId,{first,requestedList,retryList,pendingTail}) 
       // The toolbar may render before Drive binds its click handler. Only
       // retry if the control still explicitly says that List is off.
       const canClick=!requestedList || (retryList && selected==='false');
-      const click=Boolean(list && canClick && selected!=='true' && !list.matches(':disabled, [aria-disabled=true]'));
+      const click=Boolean(list && canClick && selected!=='true');
       if (click) list.click();
       // Drive updates the button before replacing the old tiles. Do not
       // put those tiles into the inventory while waiting for the rows.
@@ -130,27 +97,33 @@ function folderViewport(expectedId,{first,requestedList,retryList,pendingTail}) 
   if (first) scroller.scrollTop=0;
   const before=scroller.scrollTop;
   const end=before+scroller.clientHeight>=scroller.scrollHeight-3;
-  // Scroll events in a background tab can arrive after several polls. Wait
-  // for the new rows if the previous page still ends inside this viewport.
+  // Don't scroll past a pending repaint, even when it takes several seconds.
   const tail=entries.at(-1);
   const bottom=scroller===document.scrollingElement ? innerHeight : scroller.getBoundingClientRect().bottom;
-  const painting=Boolean(pendingTail && tail?.dataset.id===pendingTail && tail.getBoundingClientRect().bottom<bottom-3);
+  const grid=tail?.closest('[role=grid]');
+  const listBottom=grid ? grid.getBoundingClientRect().bottom-parseFloat(getComputedStyle(grid).paddingBottom) : bottom;
+  const painting=Boolean(pendingTail && (!tail || (tail.dataset.id===pendingTail &&
+    tail.getBoundingClientRect().bottom<Math.min(bottom,listBottom)-3)));
   if (!first && !busy && !painting && !end && rows.length) {
     scroller.scrollTop+=Math.max(1,Math.floor(scroller.clientHeight*.75));
   }
   return {title,rows,end,busy:busy||painting,empty,scrolled:scroller.scrollTop>before ? tail.dataset.id : null};
 }
 
-async function readFolder(tabId,id,signal,label,notify) {
-  const items = new Map();
-  let stable=0, lastProgress=Date.now(), lastScroll=0, tail=null, attempts=0;
+async function readFolder({tabId,focus},id,signal,label,notify,items=new Map(),tail=null) {
+  let stable=0, lastProgress=Date.now(), attempts=0;
   for(let i=0;i<450;i++){
     signal.throwIfAborted();
+    if (focus && Date.now()-lastProgress>4000) {
+      notify(label+' · Đang đưa cửa sổ Drive lên trước để tải danh sách…');
+      // Continue from the same scroll position, including an unfinished repaint.
+      return focus(()=>readFolder({tabId},id,signal,label,notify,items,tail));
+    }
     const [value]=await chrome.scripting.executeScript({
       target:{tabId},func:folderViewport,args:[id,{
         first:items.size===0, requestedList:attempts>0,
         retryList:attempts===1 && Date.now()-lastProgress>2000,
-        pendingTail:Date.now()-lastScroll<2000 ? tail : null
+        pendingTail:tail
       }]
     });
     const snapshot=value?.result;
@@ -173,10 +146,7 @@ async function readFolder(tabId,id,signal,label,notify) {
     const before=items.size;
     for (const row of snapshot.rows) items.set(row.id,row);
     if (items.size!==before) notify(label+' · '+items.size+' mục');
-    if (snapshot.scrolled) {
-      lastScroll=Date.now();
-      tail=snapshot.scrolled;
-    }
+    if (snapshot.scrolled) tail=snapshot.scrolled;
     if (snapshot.scrolled || items.size!==before) lastProgress=Date.now();
     stable=!snapshot.busy && snapshot.end && before===items.size && (snapshot.rows.length || snapshot.empty) ? stable+1 : 0;
     if (stable>=3 && snapshot.title) return {name:snapshot.title,children:[...items.values()]};
@@ -185,7 +155,7 @@ async function readFolder(tabId,id,signal,label,notify) {
   }
   throw new Error(items.size
     ? 'Đã đọc '+items.size+' mục trong “'+label+'” nhưng chưa xác nhận được cuối danh sách. Hãy thử quét lại.'
-    : 'Không đọc được nội dung “'+label+'”. Kiểm tra tài khoản và quyền xem thư mục rồi quét lại.');
+    : 'Drive chưa hiển thị danh sách hoặc thông báo thư mục trống trong “'+label+'”. Hãy kiểm tra cửa sổ Drive và quét lại.');
 }
 
 export async function scanFolderUI(location,signal,notify) {
@@ -197,8 +167,8 @@ export async function scanFolderUI(location,signal,notify) {
     seen.add(node.id);
     const label=node.path.join(' / ') || 'Thư mục gốc';
     notify(label);
-    const {name,children}=await withTab(driveURL(node,true),signal,tabId=>
-      readFolder(tabId,node.id,signal,label,notify));
+    const {name,children}=await withDriveWindow(driveURL(node,true),signal,work=>
+      readFolder(work,node.id,signal,label,notify));
     const parent=node.path.length?node.path:[baseName(name)];
     for (const child of childPaths(parent,children)) {
       child.account=location.account;
@@ -209,8 +179,8 @@ export async function scanFolderUI(location,signal,notify) {
   return files.sort(sortByPath);
 }
 
-async function ready(tabId,signal,target,strict) {
-  const until=Date.now()+30000;
+async function ready(tabId,signal,target,strict,background) {
+  const until=Date.now()+(background?4000:30000);
   let firstImage=0;
   let message='Không xác định được số trang.';
   while (Date.now()<until) {
@@ -229,19 +199,30 @@ async function ready(tabId,signal,target,strict) {
     }
     await delay(400,signal);
   }
-  throw new Error(message);
+  if (!background) throw new Error(message);
 }
 
 export async function exportDocument(item,{signal,notify,encode,target,strict}) {
-  return withTab(driveURL(item),signal,async tabId=>{
+  return withDriveWindow(driveURL(item),signal,async ({tabId,check,focus})=>{
     notify('Đang mở bản xem trước',0);
-    const initial=await ready(tabId,signal,target,strict);
-    const source=await zoomPreview(initial,signal,(text,ratio)=>notify(text,.15*ratio),target);
-    if (source.count!==initial.count) throw new Error('Tổng số trang đã thay đổi. Hãy thử lại.');
+    const prepare=async background=>{
+      const initial=await ready(tabId,signal,target,strict,background);
+      if (!initial) return;
+      await check();
+      const data=await zoomPreview(initial,signal,(text,ratio)=>notify(text,.15*ratio),target,background);
+      if (!data) return;
+      if (data.count!==initial.count) throw new Error('Tổng số trang đã thay đổi. Hãy thử lại.');
+      return data;
+    };
+    let source=await prepare(true);
+    if (!source) {
+      notify('Đang chờ lượt đưa cửa sổ Drive lên trước để tải ảnh rõ…',0);
+      source=await focus(()=>prepare(false));
+    }
     const minimum=strict?target:Math.floor(.9*Math.min(source.width,source.height));
-    const result=await collectPages({source,total:initial.count,signal,minimum,encode,
+    const result=await collectPages({source,total:source.count,signal,minimum,encode,focus,
       notify:(text,ratio)=>notify(text,.15+ratio*.84)});
-    return {file:result.pdf,min:result.min,total:initial.count};
+    return {file:result.pdf,min:result.min,total:source.count};
   });
 }
 

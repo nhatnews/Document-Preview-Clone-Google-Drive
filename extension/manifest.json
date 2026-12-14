@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nét • PDF từ trang xem trước",
   "description": "Xuất tài liệu thành PDF từ nhiều tab. Lưu trên máy hoặc chọn thư mục Google Drive và bỏ qua tệp trùng tên.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "sidePanel"],
   "optional_host_permissions": ["https://drive.google.com/*"],

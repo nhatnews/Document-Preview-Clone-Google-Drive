@@ -188,6 +188,7 @@ async function files(page) {
     await testLocalPicker(ctx,panel);
     await testBatch(ctx,panel);
     await testFolderList(ctx,panel);
+    await testDriveWindows(ctx,panel);
   });
 })().catch(e=>{console.error(e);process.exitCode=1});
 
@@ -306,6 +307,20 @@ async function testDriveSync(ctx,panel) {
   console.log('Drive picker, destination isolation, duplicate checks and create-only uploads passed.');
 }
 
+// Let Playwright attach its offline routes before navigating. Keep Chrome's
+// real window and tab behavior, including the original window's active tab.
+function prepareDriveWindows(inSidePanel) {
+  const {windows,tabs}=inSidePanel ? side().chrome : chrome;
+  const create=windows.create.bind(windows);
+  windows.create=async options=>{
+    const win=await create({...options,url:'about:blank'});
+    await new Promise(resolve=>setTimeout(resolve,250));
+    const tab=await tabs.update(win.tabs[0].id,{url:options.url});
+    if (!tab.active || win.type!=='popup' || options.focused!==false) throw Error('Unexpected Drive window');
+    return {...win,tabs:[tab]};
+  };
+}
+
 // Exercise Chrome's actual side panel with an in-browser directory.
 async function testLocalPicker(ctx,page) {
   await ctx.route('https://drive.google.com/drive/folders/local_test',route=>route.fulfill({
@@ -325,21 +340,15 @@ async function testLocalPicker(ctx,page) {
     // already grants Drive access, so check that grant without prompting.
     const permissions=side().chrome.permissions;
     permissions.request=access=>permissions.contains(access);
-    // As in testBatch, let Playwright attach the offline route before navigating.
-    const tabs=side().chrome.tabs, create=tabs.create.bind(tabs), get=tabs.get.bind(tabs);
+    const tabs=side().chrome.tabs, get=tabs.get.bind(tabs);
     // Chrome can omit the URL of the helper tab from the side panel's view.
     tabs.get=async id=>{
       const tab=await get(id);
       if (tab.url?.startsWith(chrome.runtime.getURL('picker.html'))) return {id};
       return tab;
     };
-    tabs.create=async options=>{
-      if (!options.url.startsWith('https:')) return create(options);
-      const tab=await create({...options,url:'about:blank'});
-      await new Promise(resolve=>setTimeout(resolve,250));
-      return tabs.update(tab.id,{url:options.url});
-    };
   });
+  await page.evaluate(prepareDriveWindows,true);
   const openPicker=async id=>{
     const [picker]=await Promise.all([
       ctx.waitForEvent('page',{timeout:5000}),
@@ -439,6 +448,7 @@ async function testBatch(ctx,panel) {
     const tile='<div role="gridcell" data-selectable data-id="stale_001">Stale.pdf<button aria-label="List view"></button></div>';
     return route.fulfill({contentType:'text/html; charset=utf-8',body:`<title>${title} - Google Drive</title>
     <div role="radiogroup">
+      <button disabled aria-label="List view">Unavailable</button>
       <button id="list" role="radio" aria-label="${top?'Tạo danh sách':'List'}" data-tooltip="${tooltip}" aria-checked="${!grid}">List</button>
       <button role="radio" aria-label="Grid" aria-checked="${grid}">Grid</button>
     </div>
@@ -478,14 +488,8 @@ async function testBatch(ctx,panel) {
       </script>`;
     return route.fulfill({contentType:'text/html; charset=utf-8',body});
   });
+  await panel.evaluate(prepareDriveWindows,false);
   await panel.evaluate(()=>{
-    // Let Playwright attach its offline routes before an extension-created tab navigates.
-    const create=chrome.tabs.create.bind(chrome.tabs);
-    chrome.tabs.create=async options=>{
-      const tab=await create({...options,url:'about:blank'});
-      await new Promise(resolve=>setTimeout(resolve,250));
-      return chrome.tabs.update(tab.id,{url:options.url});
-    };
     window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('output',{create:true});
   });
   await panel.click('#batch');
@@ -560,7 +564,11 @@ async function testFolderList(ctx,panel) {
             '<div data-column-field="5">2026-05-12</div></div>';
         }).join('');
       }
-      scroller.onscroll=paint;
+      let timer;
+      scroller.onscroll=()=>{
+        clearTimeout(timer);
+        timer=setTimeout(paint,scroller.scrollTop===120?2450:50);
+      };
       paint();
     </script>`
   }));
@@ -576,4 +584,117 @@ async function testFolderList(ctx,panel) {
   assert.ok(files.every(f=>f.modifiedTime==='2026-05-12'));
   assert.deepEqual(await scan('empty_test'),[]);
   console.log('Drive welcome dialog, hidden placeholders, virtual scrolling and empty folder passed.');
+}
+
+async function testDriveWindows(ctx,panel) {
+  // Playwright emulates focus in every document, and headless Chrome can
+  // report several windows as focused. Require a successful focus request
+  // for this specific window as well as Chrome's active tab and focus flags.
+  await panel.bringToFront();
+  const original=await panel.evaluate(async()=>{
+    const update=chrome.windows.update.bind(chrome.windows);
+    chrome.windows.update=async (id,options)=>{
+      const win=await update(id,options);
+      if (options.focused && win.focused) window.frontId=win.id;
+      return win;
+    };
+    return chrome.tabs.getCurrent();
+  });
+  const inFront=()=>panel.evaluate(async()=> (await chrome.windows.getLastFocused()).id);
+  await ctx.exposeBinding('driveInFront',({page})=>panel.evaluate(async url=>{
+    const [tab]=await chrome.tabs.query({url});
+    return !!tab?.active && window.frontId===tab.windowId && (await chrome.windows.get(tab.windowId)).focused;
+  },page.url()));
+  await ctx.route('https://drive.google.com/drive/folders/focus_test',route=>route.fulfill({
+    contentType:'text/html',body:`<title>Delayed - Google Drive</title><main role="main"></main>
+      <script>
+        const timer=setInterval(async()=>{
+          if (!await driveInFront()) return;
+          clearInterval(timer);
+          document.querySelector('main').innerHTML='<div role="row" data-id="test_001">Test.pdf</div>';
+        },150);
+      </script>`
+  }));
+  await ctx.route('https://drive.google.com/file/d/focus_*/view',route=>{
+    const id=route.request().url().split('/').at(-2);
+    return route.fulfill({contentType:'text/html',body:`<!doctype html><title>${id}.pdf - Google Drive</title>
+      <style>main{height:370px;overflow:auto}canvas{display:block;width:540px;height:540px}</style>
+      <button aria-label="Zoom in">+</button><main role="document"></main>
+      <script>
+      const root=document.querySelector('main'), button=document.querySelector('button');
+      function page(n,side) {
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=side;
+        canvas.ariaLabel='Page '+n+' of 2';
+        root.append(canvas);
+        return canvas;
+      }
+      if ('${id}'==='focus_moved') {
+        setTimeout(()=>{
+          history.pushState({},'','/file/d/different/view');
+          document.title='Other.pdf - Google Drive';
+          page(1,640); page(2,640);
+        },900);
+      } else {
+        const goal=${id==='focus_sharp'?3200:640};
+        const first=page(1,goal/2);
+        button.onclick=async()=>{
+          if (!await driveInFront()) return;
+          first.width=first.height=goal;
+          button.disabled=true;
+        };
+        const second=page(2,goal/2);
+        let scrolled=0;
+        const timer=setInterval(async()=>{
+          if (root.scrollTop<400) return;
+          scrolled ||= Date.now();
+          if (Date.now()-scrolled<4300 || !await driveInFront()) return;
+          clearInterval(timer);
+          second.width=second.height=goal;
+        },120);
+      }
+      </script>`});
+  });
+  const files=await panel.evaluate(async()=>{
+    const {scanFolderUI}=await import('./folders.mjs');
+    return scanFolderUI({id:'focus_test'},AbortSignal.timeout(15000),()=>{});
+  });
+  assert.deepEqual(files.map(f=>f.name),['Test.pdf']);
+  assert.equal(await inFront(),original.windowId);
+  const results=await panel.evaluate(async()=>{
+    const {exportDocument,limit}=await import('./folders.mjs');
+    const encode=limit(2);
+    return Promise.all([3200,640,640,640,640].map(async(target,i)=>{
+      const id=i?'focus_'+i:'focus_sharp';
+      const steps=[];
+      const {file,min,total}=await exportDocument({id},{target,strict:true,encode,
+        signal:AbortSignal.timeout(60000),notify:message=>steps.push(message)});
+      return [min,total,await file.slice(0,8).text(),steps.some(s=>s.startsWith('Trang 2/2 ·'))];
+    }));
+  });
+  assert.deepEqual(results,[3200,640,640,640,640].map(n=>[n,2,'%PDF-1.7',true]));
+  assert.equal(await inFront(),original.windowId);
+  const moved=await panel.evaluate(async()=>{
+    const {exportDocument}=await import('./folders.mjs');
+    try {
+      await exportDocument({id:'focus_moved'},{target:640,strict:true,signal:AbortSignal.timeout(10000),notify:()=>{}});
+    } catch(e) {return e.message;}
+  });
+  assert.match(moved,/chuyển sang trang khác/);
+  const other=ctx.pages().find(p=>p.url().endsWith('/different/view'));
+  assert.ok(other,'leave a navigated window alone');
+  await other.close();
+  const stopped=await panel.evaluate(async()=>{
+    const {exportDocument}=await import('./folders.mjs');
+    const job=new AbortController();
+    const result=await Promise.allSettled([1,2].map(i=>exportDocument({id:'focus_stop'+i},{
+      target:640,strict:true,signal:job.signal,notify:message=>{
+        if (message.includes('chờ lượt')) setTimeout(()=>job.abort(),550);
+      }
+    })));
+    return result.map(r=>r.reason?.name);
+  });
+  assert.deepEqual(stopped,['AbortError','AbortError']);
+  assert.deepEqual(await panel.evaluate(async()=> (await chrome.tabs.query({})).map(t=>t.id)),[original.id]);
+  console.log('Foreground-only folder, five simultaneous zooms, second-page retries, navigation and abort passed.');
 }

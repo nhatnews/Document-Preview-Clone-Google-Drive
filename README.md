@@ -16,14 +16,15 @@ Bản mặc định hỗ trợ cả thư mục và lưu trên máy. Chỉ cần 
 ## Xuất cả thư mục từ bản xem trước
 
 1. Mở thư mục nguồn trong Drive, bấm biểu tượng Nét PDF và chọn **Thư mục**. Chọn **Dùng tab này** hoặc dán liên kết. Khi quét qua giao diện Drive tiếng Việt hoặc tiếng Anh, Nét PDF tự chuyển từ lưới sang danh sách trong tab quét, kể cả với thư mục con.
-2. Chọn **3 tab**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số tab trước khi giảm độ phân giải.
+2. Chọn **3 cửa sổ**, **3.200 px** và bật **Chỉ lưu khi mọi trang đủ nét**. Đây là mặc định. Nếu máy thiếu bộ nhớ, giảm số cửa sổ trước khi giảm độ phân giải.
 3. Bấm **Chọn thư mục lưu trên máy**. Trong tab Nét PDF vừa mở, bấm **Chọn thư mục** và cho phép đọc, ghi tệp. Tab tự đóng khi bảng bên nhận được thư mục. Kiểm tra tên ở dòng **Lưu tại** rồi bấm **Quét và so sánh**. Lần đầu, Chrome yêu cầu quyền trên `drive.google.com` để đọc danh sách và điều khiển các tab tiện ích mở.
-4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Giữ bảng bên mở và để các tab làm việc tự cuộn, tự zoom và tự đóng.
+4. Kiểm tra danh sách, bỏ chọn tài liệu không cần lưu rồi bấm **Xuất PDF đã chọn**. Chỉ xuất tài liệu bạn có quyền lưu bản riêng. Bạn có thể ở tab gốc. Giữ bảng bên mở và tránh thu nhỏ, đóng hay điều khiển các cửa sổ xử lý.
 5. Lần sau, kiểm tra thư mục đích rồi quét lại. Nét PDF có thể nhớ thư mục vừa chọn cho cùng nguồn nếu Chrome vẫn cho phép truy cập. Nếu chưa có nơi lưu, **Quét và so sánh** sẽ mở tab chọn thư mục rồi tiếp tục quét. Dùng **Chọn thay đổi** để quay về các mục được đề xuất. Mục bị lỗi vẫn được chọn để thử lại. Bấm **Dừng** để ngừng các tab đang chạy và giữ những tệp đã ghi xong.
 
 ### Tốc độ và độ nét
 
-- Có thể chọn từ một đến năm tab. Mỗi tab xử lý một tệp và cuộn lần lượt từng trang. PDF giữ nguyên tỉ lệ ảnh. Mọi trang trong một tài liệu phải hoàn tất trước khi ghi tệp.
+- Có thể chọn từ một đến năm cửa sổ. Mỗi cửa sổ xử lý một tệp rồi tự đóng. PDF giữ nguyên tỉ lệ ảnh. Mọi trang trong một tài liệu phải hoàn tất trước khi ghi tệp.
+- Khi Chrome ẩn tab, Drive có thể ngừng vẽ danh sách hoặc giữ ảnh ở mức 1.600 px. Nét PDF mở từng tab trong cửa sổ riêng. Nếu danh sách, mức zoom hoặc trang tiếp theo không tải xong, tiện ích lần lượt đưa từng cửa sổ lên trước để thử lại. Nếu bạn chuyển cửa sổ trong lúc đó, tiện ích sẽ giữ lựa chọn của bạn khi kết thúc lượt thử.
 - Mục tiêu 3.200 px áp dụng cho cạnh ngắn. Nếu trang vẫn mờ sau thời gian chờ, chế độ nghiêm ngặt báo số trang và giữ bản cũ. Nếu cần, có thể chọn 2.400 hoặc 1.600 px rồi quét lại. Tắt kiểm tra nghiêm ngặt cho phép dùng độ phân giải thực thấp hơn nếu ảnh các trang tương đối đồng đều.
 - Bản mặc định đọc danh sách tệp và thư mục con ngay trên giao diện Drive. Hỗ trợ PDF và thử nghiệm DOC/DOCX, PPT/PPTX khi Drive hiển thị bản xem trước dạng trang. Bỏ qua lối tắt và định dạng không phù hợp. Nếu không xác định được số trang, kiểm tra tệp ở chế độ **Tài liệu**.
 - Lịch sử gắn theo thư mục nguồn, tài khoản hoặc vị trí tài khoản trong trình duyệt và thư mục đích trên cùng bản cài. Chế độ giao diện so sánh ID, đường dẫn, ngày sửa và dung lượng Drive hiển thị. Nếu ngày sửa bị ẩn, các bản đã lưu được đánh dấu để kiểm tra thủ công. Hai lần sửa có cùng ngày và dung lượng hiển thị có thể bị bỏ sót. Chọn lại tệp để ép xuất hoặc dùng chế độ OAuth để đối chiếu phiên bản chi tiết hơn.

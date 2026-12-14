@@ -68,7 +68,7 @@ export async function previewCommand(op, options = {}) {
       if (name !== options.name) fail('Đã chuyển sang tài liệu khác. Hãy đo lại.');
       if (Math.min(page.w,page.h) >= (options.target || 3200)) return {done:true};
       button.click();
-      return {done:false};
+      return {done:false,shortSide:Math.min(page.w,page.h)};
     }
     if (op === 'end') {
       if (previous?.id === options.id) {
@@ -100,7 +100,7 @@ export async function previewCommand(op, options = {}) {
       s.time = Date.now();
     }
     // A viewer may recycle page elements. Track each page by its position in the scroll area.
-    const limit = Date.now()+18000;
+    const limit = Date.now()+(options.background?4000:18000);
     let stable = '', since = 0, lastAdvance = Date.now(), shortSide = 0;
     while (Date.now() < limit) {
       guard();
@@ -156,6 +156,9 @@ export async function previewCommand(op, options = {}) {
       }
       await pause(105);
     }
+    // The panel can retry this same page in front. Neither read nor bottom
+    // advances until the page passes the original resolution/order checks.
+    if (options.background) return {needsFocus:true};
     if (shortSide && shortSide < options.minimum) fail(`Trang ${s.read+1} chỉ đạt ${shortSide} px, cần ${options.minimum} px.`);
     fail(`Chưa đọc được trang ${s.read+1}. Kiểm tra tổng số trang, kết nối và chế độ xem từng trang.`);
   } catch (error) {
